@@ -1,0 +1,1 @@
+{"name":"tt-launcher","version":"1.0.0","private":true,"scripts":{"dev":"wrangler dev","deploy":"wrangler deploy"},"dependencies":{"hono":"^4.6.0"},"devDependencies":{"wrangler":"^4.0.0","typescript":"^5.5.0","@cloudflare/workers-types":"^4.20250101.0"}}

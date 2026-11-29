@@ -1,0 +1,448 @@
+import { Hono } from "hono";
+
+type Env = {
+  DB: D1Database; LAUNCH_Q: Queue; ENC_KEY: string; TRACKER_URL: string; API_KEY: string; PB_SECRET?: string;
+};
+const API = "https://business-api.tiktok.com/open_api/v1.3";
+const app = new Hono<{ Bindings: Env }>();
+
+/* ============ helpers ============ */
+const now = () => Date.now();
+const rid = () => String(Date.now()) + String(Math.floor(Math.random() * 1000)).padStart(3, "0"); // 64-bit-safe request_id
+const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const utc = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+const msOf = (d?: string) => { const t = Date.parse((d || "1970-01-01") + "T00:00:00Z"); return isNaN(t) ? 0 : t; };
+async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<void>) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) await fn(items[i++]); }));
+}
+async function safe(label: string, fn: () => Promise<any>) { try { await fn(); } catch (e: any) { console.log(label, e?.message); } }
+const roasOf = (s: number, r: number) => (s > 0 ? r / s : 0);
+
+/* ============ crypto (token encryption + signed redirects) ============ */
+async function aesKey(env: Env) {
+  const raw = Uint8Array.from(atob(env.ENC_KEY), (c) => c.charCodeAt(0));
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+async function enc(env: Env, s: string) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesKey(env), new TextEncoder().encode(s)));
+  return btoa(String.fromCharCode(...iv, ...ct));
+}
+async function dec(env: Env, s: string) {
+  const b = Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, await aesKey(env), b.slice(12)));
+}
+async function sign(env: Env, text: string) {
+  const k = await crypto.subtle.importKey("raw", Uint8Array.from(atob(env.ENC_KEY), (c) => c.charCodeAt(0)), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(text)));
+  return btoa(String.fromCharCode(...sig.slice(0, 12))).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" }[c] as string));
+}
+
+/* ============ TikTok client ============ */
+const tokCache = new Map<string, { t: string; exp: number }>();
+async function token(env: Env, bcKey: string) {
+  const hit = tokCache.get(bcKey);
+  if (hit && hit.exp > now()) return hit.t;
+  const row = await env.DB.prepare("SELECT token_enc FROM bcs WHERE id=?").bind(bcKey).first<any>();
+  if (!row) throw new Error("Unknown BC " + bcKey);
+  const t = await dec(env, row.token_enc);
+  tokCache.set(bcKey, { t, exp: now() + 60_000 });
+  return t;
+}
+async function tt(env: Env, bcKey: string, path: string, body?: any, query?: Record<string, any>) {
+  const qs = query ? "?" + new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])) : "";
+  const r = await fetch(API + path + qs, {
+    method: body ? "POST" : "GET",
+    headers: { "Access-Token": await token(env, bcKey), "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const j: any = await r.json().catch(() => ({ code: -1, message: "bad response " + r.status }));
+  if (j.code !== 0) { const e: any = new Error(`${path}: ${j.message}`); e.code = j.code; throw e; }
+  return j.data;
+}
+
+/* ============ auth (dashboard API) ============ */
+app.use("/api/*", async (c, next) => {
+  if (c.req.header("x-api-key") !== c.env.API_KEY) return c.text("unauthorized", 401);
+  await next();
+});
+
+/* ============ bootstrap: everything the UI needs in one request ============ */
+app.get("/api/bootstrap", async (c) => {
+  const [bcs, accounts, presets] = await c.env.DB.batch([
+    c.env.DB.prepare("SELECT id,name,bc_id FROM bcs ORDER BY created_at"),
+    c.env.DB.prepare("SELECT advertiser_id,bc_key,name,identity_id,status,status_note,balance,currency FROM accounts ORDER BY name"),
+    c.env.DB.prepare("SELECT * FROM presets ORDER BY updated_at DESC"),
+  ]);
+  return c.json({ bcs: bcs.results, accounts: accounts.results, presets: presets.results });
+});
+
+/* ============ countries (name -> TikTok location id; GeoNames ids) ============ */
+// VERIFY: confirm ids against /tool/targeting/region/ (or location docs) once you have API access.
+const COUNTRIES: [string, string, string][] = [
+  ["US", "United States", "6252001"], ["GB", "United Kingdom", "2635167"], ["CA", "Canada", "6251999"], ["AU", "Australia", "2077456"],
+  ["NZ", "New Zealand", "2186224"], ["IE", "Ireland", "2963597"], ["DE", "Germany", "2921044"], ["FR", "France", "3017382"],
+  ["ES", "Spain", "2510769"], ["PT", "Portugal", "2264397"], ["IT", "Italy", "3175395"], ["NL", "Netherlands", "2750405"],
+  ["BE", "Belgium", "2802361"], ["CH", "Switzerland", "2658434"], ["AT", "Austria", "2782113"], ["SE", "Sweden", "2661886"],
+  ["NO", "Norway", "3144096"], ["DK", "Denmark", "2623032"], ["FI", "Finland", "660013"], ["PL", "Poland", "798544"],
+  ["BR", "Brazil", "3469034"], ["MX", "Mexico", "3996063"], ["AR", "Argentina", "3865483"], ["CL", "Chile", "3895114"],
+  ["CO", "Colombia", "3686110"], ["ZA", "South Africa", "953987"], ["AE", "United Arab Emirates", "290557"], ["SA", "Saudi Arabia", "102358"],
+  ["IN", "India", "1269750"], ["PH", "Philippines", "1694008"], ["SG", "Singapore", "1880251"], ["MY", "Malaysia", "1733045"],
+  ["TH", "Thailand", "1605651"], ["ID", "Indonesia", "1643084"], ["JP", "Japan", "1861060"], ["KR", "South Korea", "1835841"],
+];
+app.get("/api/countries", (c) => c.json(COUNTRIES.map(([code, name, id]) => ({ code, name, id }))));
+
+/* ============ BCs ============ */
+app.post("/api/bcs", async (c) => {
+  const { name, bc_id, token: tk } = await c.req.json();
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare("INSERT INTO bcs VALUES (?,?,?,?,?)").bind(id, name, bc_id, await enc(c.env, tk), now()).run();
+  return c.json({ id });
+});
+app.get("/api/bcs", async (c) => c.json((await c.env.DB.prepare("SELECT id,name,bc_id FROM bcs").all()).results));
+app.delete("/api/bcs/:id", async (c) => {
+  await c.env.DB.batch([c.env.DB.prepare("DELETE FROM accounts WHERE bc_key=?").bind(c.req.param("id")), c.env.DB.prepare("DELETE FROM bcs WHERE id=?").bind(c.req.param("id"))]);
+  tokCache.delete(c.req.param("id"));
+  return c.json({ ok: true });
+});
+
+/* ============ accounts ============ */
+const upsertAcct = (env: Env, bc: string, id: string, name?: string, identity?: string) =>
+  env.DB.prepare("INSERT INTO accounts (advertiser_id,bc_key,name,identity_id) VALUES (?,?,?,?) ON CONFLICT(advertiser_id) DO UPDATE SET bc_key=excluded.bc_key, name=COALESCE(NULLIF(excluded.name,''),name), identity_id=COALESCE(excluded.identity_id,identity_id)")
+    .bind(id, bc, name || id, identity ?? null);
+app.post("/api/accounts", async (c) => {
+  const { bc_key, lines } = await c.req.json();
+  const st = (lines as string[]).map((l) => l.split(",").map((x) => x.trim())).filter((p) => p[0]).map(([id, name, identity]) => upsertAcct(c.env, bc_key, id, name, identity));
+  if (st.length) await c.env.DB.batch(st);
+  c.executionCtx.waitUntil(safe("status", () => refreshStatuses(c.env, true)));
+  return c.json({ ok: true, saved: st.length });
+});
+app.get("/api/accounts", async (c) => {
+  const bc = c.req.query("bc");
+  const q = bc ? c.env.DB.prepare("SELECT * FROM accounts WHERE bc_key=? ORDER BY name").bind(bc) : c.env.DB.prepare("SELECT * FROM accounts ORDER BY name");
+  return c.json((await q.all()).results);
+});
+// Import every ad account the BC has access to (BC Assets API)
+app.post("/api/accounts/import", async (c) => {
+  const { bc_key } = await c.req.json();
+  const bc = await c.env.DB.prepare("SELECT bc_id FROM bcs WHERE id=?").bind(bc_key).first<any>();
+  if (!bc) return c.json({ error: "Unknown BC" }, 400);
+  let page = 1, total = 1, n = 0;
+  try {
+    while (page <= total && page < 50) {
+      const d = await tt(c.env, bc_key, "/bc/asset/get/", undefined, { bc_id: bc.bc_id, asset_type: "ADVERTISER", page, page_size: 100 }); // VERIFY against BC Assets docs
+      const st = (d.list ?? []).map((a: any) => upsertAcct(c.env, bc_key, String(a.asset_id), a.asset_name));
+      if (st.length) await c.env.DB.batch(st);
+      n += st.length; total = d.page_info?.total_page ?? 1; page++;
+    }
+  } catch (e: any) { return c.json({ error: e.message }, 502); }
+  c.executionCtx.waitUntil(safe("status", () => refreshStatuses(c.env, true)));
+  return c.json({ imported: n });
+});
+app.patch("/api/accounts/:id", async (c) => {
+  const { status } = await c.req.json(); // 'active' | 'suspended'
+  if (!["active", "suspended"].includes(status)) return c.json({ error: "bad status" }, 400);
+  await c.env.DB.prepare("UPDATE accounts SET status=?, status_note=? WHERE advertiser_id=?").bind(status, status === "suspended" ? "manual" : null, c.req.param("id")).run();
+  return c.json({ ok: true });
+});
+app.delete("/api/accounts/:id", async (c) => { await c.env.DB.prepare("DELETE FROM accounts WHERE advertiser_id=?").bind(c.req.param("id")).run(); return c.json({ ok: true }); });
+
+/* ============ presets ============ */
+app.post("/api/presets", async (c) => {
+  const { id, name, config } = await c.req.json();
+  const pid = id ?? crypto.randomUUID();
+  await c.env.DB.prepare("INSERT OR REPLACE INTO presets VALUES (?,?,?,?)").bind(pid, name, JSON.stringify(config), now()).run();
+  return c.json({ id: pid });
+});
+app.post("/api/presets/:id/duplicate", async (c) => {
+  const { name, overrides } = await c.req.json();
+  const p = await c.env.DB.prepare("SELECT * FROM presets WHERE id=?").bind(c.req.param("id")).first<any>();
+  if (!p) return c.json({ error: "Preset not found" }, 404);
+  const cfg = { ...JSON.parse(p.config), ...(overrides || {}) };
+  const pid = crypto.randomUUID();
+  await c.env.DB.prepare("INSERT INTO presets VALUES (?,?,?,?)").bind(pid, name, JSON.stringify(cfg), now()).run();
+  return c.json({ id: pid, config: cfg });
+});
+app.get("/api/presets", async (c) => c.json((await c.env.DB.prepare("SELECT * FROM presets ORDER BY updated_at DESC").all()).results));
+app.delete("/api/presets/:id", async (c) => { await c.env.DB.prepare("DELETE FROM presets WHERE id=?").bind(c.req.param("id")).run(); return c.json({ ok: true }); });
+
+/* ============ launch: one Spark per ad account (queued) ============ */
+app.post("/api/launch", async (c) => {
+  const { presetId, bc, accounts, sparkCodes, overrides } = await c.req.json();
+  if (!accounts?.length) return c.json({ error: "No accounts selected" }, 400);
+  if (sparkCodes.length < accounts.length) return c.json({ error: "Fewer spark codes than accounts" }, 400);
+  const p = presetId ? await c.env.DB.prepare("SELECT config FROM presets WHERE id=?").bind(presetId).first<any>() : null;
+  const config = { ...(p ? JSON.parse(p.config) : {}), ...(overrides || {}), bc };
+  const msgs = accounts.map((advertiser_id: string, i: number) => ({ body: { launchId: crypto.randomUUID(), advertiser_id, spark_code: String(sparkCodes[i]).trim(), presetId, config } }));
+  await c.env.DB.batch(msgs.map((m: any) => c.env.DB.prepare("INSERT INTO launches VALUES (?,?,?,?,?,?,?,?)").bind(m.body.launchId, m.body.advertiser_id, m.body.spark_code, presetId ?? null, null, "queued", null, now())));
+  await c.env.LAUNCH_Q.sendBatch(msgs);
+  return c.json({ queued: msgs.length });
+});
+app.get("/api/launches", async (c) => c.json((await c.env.DB.prepare("SELECT * FROM launches ORDER BY created_at DESC LIMIT 300").all()).results));
+
+// Resolve a Spark authorization code to the TikTok post (item_id) for this advertiser
+async function resolveSpark(env: Env, bc: string, adv: string, code: string) {
+  const info = async () => tt(env, bc, "/tt_video/info/", undefined, { advertiser_id: adv, auth_code: code }); // VERIFY
+  let d: any;
+  try { d = await info(); } catch { await tt(env, bc, "/tt_video/authorize/", { advertiser_id: adv, auth_code: code }); d = await info(); }
+  const itemId = d?.video_info?.item_id ?? d?.item_info?.item_id ?? d?.item_id;
+  if (!itemId) throw new Error("Spark code did not return a post (item_id). Check the code and the account.");
+  return { itemId: String(itemId), identityId: d?.user_info?.identity_id ?? d?.identity_info?.identity_id };
+}
+
+async function launchOne(env: Env, m: any) {
+  const { launchId, advertiser_id: adv, spark_code: code, config: cfg } = m;
+  let step = "spark";
+  try {
+    const acct = await env.DB.prepare("SELECT identity_id,status FROM accounts WHERE advertiser_id=?").bind(adv).first<any>();
+    if (acct?.status === "suspended") throw new Error("Account is marked suspended. Pick another account.");
+    const sp = await resolveSpark(env, cfg.bc, adv, code);
+    const identityId = acct?.identity_id || cfg.identity_id || sp.identityId;
+
+    step = "campaign";
+    const cbo = cfg.mode === "CBO";
+    const dyn = cfg.budget_mode === "BUDGET_MODE_DYNAMIC_DAILY_BUDGET";
+    const bm = dyn ? "BUDGET_MODE_DYNAMIC_DAILY_BUDGET" : "BUDGET_MODE_DAY";
+    const camp = await tt(env, cfg.bc, "/smart_plus/campaign/create/", {
+      advertiser_id: adv, request_id: rid(), campaign_name: `${cfg.name || "C"}_${code.replace(/[^\w]/g, "").slice(0, 8)}_${now() % 1e5}`,
+      objective_type: cfg.objective || "WEB_CONVERSIONS", sales_destination: "WEBSITE",
+      budget_optimize_on: cbo, budget_mode: cbo ? bm : "BUDGET_MODE_INFINITE", ...(cbo ? { budget: cfg.budget } : {}),
+    });
+    await env.DB.prepare("UPDATE launches SET campaign_id=? WHERE id=?").bind(String(camp.campaign_id), launchId).run();
+
+    const n = Math.max(1, +cfg.adGroupCount || 1);
+    const start = utc(now() - 60_000), end = utc(now() + (+cfg.runDays || 365) * 864e5);
+    const sig = await sign(env, cfg.landing_url);
+    for (let i = 0; i < n; i++) {
+      step = `ad group ${i + 1}/${n}`;
+      const ag = await tt(env, cfg.bc, "/smart_plus/adgroup/create/", {
+        advertiser_id: adv, request_id: rid(), campaign_id: camp.campaign_id, adgroup_name: `AG${i + 1}_${code.replace(/[^\w]/g, "").slice(0, 8)}`,
+        promotion_type: "WEBSITE", optimization_goal: cfg.optimization_goal || "CONVERT", pixel_id: cfg.pixel_id, optimization_event: cfg.optimization_event,
+        bid_type: cfg.bid ? "BID_TYPE_CUSTOM" : "BID_TYPE_NO_BID", ...(cfg.bid ? { conversion_bid_price: +cfg.bid } : {}), billing_event: "OCPM",
+        targeting_spec: { targeting_optimization_mode: "MANUAL", location_ids: cfg.locations, age_groups: cfg.age_groups, gender: cfg.gender || "GENDER_UNLIMITED" },
+        placement_type: "PLACEMENT_TYPE_NORMAL", placements: cfg.placements ?? ["PLACEMENT_TIKTOK"],
+        schedule_type: dyn ? "SCHEDULE_FROM_NOW" : "SCHEDULE_START_END", schedule_start_time: start, ...(dyn ? {} : { schedule_end_time: end }),
+        ...(cbo ? {} : { budget_mode: bm, budget: cfg.budget }),
+      });
+      step = `ad ${i + 1}/${n}`;
+      // static values in the click URL: attribution never depends on TikTok macros except the ad id
+      const track = `${env.TRACKER_URL}/click?adv=${adv}&c=${camp.campaign_id}&g=${ag.adgroup_id}&s=${encodeURIComponent(code)}&v=${sp.itemId}&a=__CID__&p=${encodeURIComponent(cfg.clickid_param || "sub1")}&to=${encodeURIComponent(cfg.landing_url)}&sig=${sig}`;
+      const ad = await tt(env, cfg.bc, "/smart_plus/ad/create/", {
+        advertiser_id: adv, adgroup_id: ag.adgroup_id, ad_name: `${code.replace(/[^\w]/g, "").slice(0, 8)}_${i + 1}`,
+        creative_list: [{ creative_info: { ad_format: "SINGLE_VIDEO", tiktok_item_id: sp.itemId, identity_type: cfg.identity_type || "AUTH_CODE", identity_id: identityId } }],
+        call_to_action_list: [{ call_to_action: cfg.cta || "LEARN_MORE" }],
+        landing_page_url_list: [{ landing_page_url: track }],
+        ...(cfg.card_image_id ? { end_card_id: cfg.card_image_id } : {}), // VERIFY: field for your pop-up card
+      });
+      await env.DB.prepare("INSERT OR REPLACE INTO ads (ad_id,adgroup_id,campaign_id,advertiser_id,spark_code,item_id,status,created_at) VALUES (?,?,?,?,?,?,?,?)")
+        .bind(String(ad.smart_plus_ad_id ?? ad.ad_id ?? ""), String(ag.adgroup_id), String(camp.campaign_id), adv, code, sp.itemId, "ACTIVE", now()).run();
+    }
+    await env.DB.prepare("UPDATE launches SET status='done' WHERE id=?").bind(launchId).run();
+  } catch (e: any) {
+    await env.DB.prepare("UPDATE launches SET status='error', error=? WHERE id=?").bind(`[${step}] ${e.message}`, launchId).run();
+  }
+}
+
+/* ============ tracker (public: /click and /postback) ============ */
+app.get("/click", async (c) => {
+  const q = c.req.query();
+  if (!q.to || q.sig !== (await sign(c.env, q.to))) return c.text("invalid link", 400);
+  let dest: URL; try { dest = new URL(q.to); if (!/^https?:$/.test(dest.protocol)) throw 0; } catch { return c.text("bad url", 400); }
+  const id = crypto.randomUUID().replace(/-/g, "");
+  dest.searchParams.set(q.p || "sub1", id);
+  c.executionCtx.waitUntil(c.env.DB.prepare("INSERT INTO clicks VALUES (?,?,?,?,?,?,?,?)").bind(id, q.adv ?? null, q.c ?? null, q.g ?? null, q.a ?? null, q.s ?? null, q.v ?? null, now()).run());
+  return c.redirect(dest.toString(), 302);
+});
+// Give your network: https://YOUR-DOMAIN/postback?clickid={sub1}&payout={payout}&key=YOUR_PB_SECRET  (key only if PB_SECRET is set)
+app.get("/postback", async (c) => {
+  const { clickid, payout, key: k } = c.req.query();
+  if (c.env.PB_SECRET && k !== c.env.PB_SECRET) return c.text("forbidden", 403);
+  if (!clickid) return c.text("missing clickid", 400);
+  await c.env.DB.prepare("INSERT INTO conversions (click_id,payout,ts) VALUES (?,?,?)").bind(clickid, parseFloat(payout || "0") || 0, now()).run();
+  return c.text("ok");
+});
+
+/* ============ reporting ============ */
+type Agg = { spend: number; revenue: number; clicks: number; conversions: number };
+async function aggregate(env: Env, col: string, from: string): Promise<Map<string, Agg>> {
+  const ms = msOf(from), out = new Map<string, Agg>();
+  const get = (k: string) => { if (!out.has(k)) out.set(k, { spend: 0, revenue: 0, clicks: 0, conversions: 0 }); return out.get(k)!; };
+  const [sp, rv, ck] = await env.DB.batch([
+    env.DB.prepare(`SELECT ${col} k, SUM(spend) v FROM spend WHERE day>=? AND ${col} IS NOT NULL GROUP BY ${col}`).bind(from || "1970-01-01"),
+    env.DB.prepare(`SELECT k.${col} k, SUM(v.payout) r, COUNT(*) n FROM conversions v JOIN clicks k ON k.click_id=v.click_id WHERE v.ts>=? AND k.${col} IS NOT NULL GROUP BY k.${col}`).bind(ms),
+    env.DB.prepare(`SELECT ${col} k, COUNT(*) n FROM clicks WHERE ts>=? AND ${col} IS NOT NULL GROUP BY ${col}`).bind(ms),
+  ]);
+  for (const r of sp.results as any[]) get(String(r.k)).spend = r.v;
+  for (const r of rv.results as any[]) { const a = get(String(r.k)); a.revenue = r.r; a.conversions = r.n; }
+  for (const r of ck.results as any[]) get(String(r.k)).clicks = r.n;
+  return out;
+}
+const DIMS: Record<string, string> = { creative: "spark_code", ad_account: "advertiser_id", campaign: "campaign_id", adgroup: "adgroup_id" };
+app.get("/api/roas", async (c) => {
+  const col = DIMS[c.req.query("by") ?? "creative"];
+  if (!col) return c.json({ error: "bad dimension" }, 400);
+  const m = await aggregate(c.env, col, c.req.query("from") ?? "");
+  return c.json([...m].map(([key, a]) => ({ key, ...a, roas: roasOf(a.spend, a.revenue) })).sort((a, b) => b.spend - a.spend));
+});
+
+// Every Spark: lifetime ROAS across ALL accounts it ever ran on, with per-account breakdown and account status.
+app.get("/api/sparks", async (c) => {
+  const from = c.req.query("from") ?? "", ms = msOf(from);
+  const [sp, rv, ck, ads, ac, nm] = await c.env.DB.batch([
+    c.env.DB.prepare("SELECT spark_code s, advertiser_id a, SUM(spend) v FROM spend WHERE day>=? AND spark_code IS NOT NULL GROUP BY spark_code, advertiser_id").bind(from || "1970-01-01"),
+    c.env.DB.prepare("SELECT k.spark_code s, k.advertiser_id a, SUM(v.payout) r, COUNT(*) n FROM conversions v JOIN clicks k ON k.click_id=v.click_id WHERE v.ts>=? AND k.spark_code IS NOT NULL GROUP BY k.spark_code, k.advertiser_id").bind(ms),
+    c.env.DB.prepare("SELECT spark_code s, advertiser_id a, COUNT(*) n FROM clicks WHERE ts>=? AND spark_code IS NOT NULL GROUP BY spark_code, advertiser_id").bind(ms),
+    c.env.DB.prepare("SELECT spark_code s, advertiser_id a, COUNT(*) groups, MIN(created_at) first, MAX(item_id) item FROM ads GROUP BY spark_code, advertiser_id"),
+    c.env.DB.prepare("SELECT advertiser_id, name, status, status_note FROM accounts"),
+    c.env.DB.prepare("SELECT spark_code, name FROM spark_names"),
+  ]);
+  const names = new Map((nm.results as any[]).map((r) => [r.spark_code, r.name]));
+  const acct = new Map((ac.results as any[]).map((a) => [a.advertiser_id, a]));
+  const sparks = new Map<string, any>();
+  const cell = (s: string, a: string) => {
+    if (!sparks.has(s)) sparks.set(s, { spark_code: s, accounts: new Map<string, any>() });
+    const sk = sparks.get(s);
+    if (!sk.accounts.has(a)) { const x: any = acct.get(a); sk.accounts.set(a, { advertiser_id: a, name: x?.name ?? a, status: x?.status ?? "active", note: x?.status_note ?? null, spend: 0, revenue: 0, clicks: 0, conversions: 0, adgroups: 0, first: null }); }
+    return sk.accounts.get(a);
+  };
+  for (const r of ads.results as any[]) { const x = cell(r.s, r.a); x.adgroups = r.groups; x.first = r.first; (sparks.get(r.s).item ||= r.item); }
+  for (const r of sp.results as any[]) cell(r.s, r.a).spend = r.v;
+  for (const r of rv.results as any[]) { const x = cell(r.s, r.a); x.revenue = r.r; x.conversions = r.n; }
+  for (const r of ck.results as any[]) cell(r.s, r.a).clicks = r.n;
+  const out = [...sparks.values()].map((sk) => {
+    const accounts = [...sk.accounts.values()].map((x: any) => ({ ...x, roas: roasOf(x.spend, x.revenue) })).sort((a: any, b: any) => b.spend - a.spend);
+    const t = accounts.reduce((p: any, x: any) => ({ spend: p.spend + x.spend, revenue: p.revenue + x.revenue, clicks: p.clicks + x.clicks, conversions: p.conversions + x.conversions }), { spend: 0, revenue: 0, clicks: 0, conversions: 0 });
+    const live = accounts.some((x: any) => x.status === "active");
+    return { spark_code: sk.spark_code, name: names.get(sk.spark_code) ?? null, item_id: sk.item ?? null, ...t, roas: roasOf(t.spend, t.revenue), accounts, state: live ? "running" : "needs_relaunch" };
+  });
+  return c.json(out.sort((a, b) => b.spend - a.spend));
+});
+
+// Give a Spark a friendly name (empty name clears it)
+app.post("/api/spark-name", async (c) => {
+  const { spark_code, name } = await c.req.json();
+  if (!spark_code) return c.json({ error: "missing spark_code" }, 400);
+  const n = String(name ?? "").trim().slice(0, 80);
+  if (n) await c.env.DB.prepare("INSERT INTO spark_names VALUES (?,?) ON CONFLICT(spark_code) DO UPDATE SET name=excluded.name").bind(spark_code, n).run();
+  else await c.env.DB.prepare("DELETE FROM spark_names WHERE spark_code=?").bind(spark_code).run();
+  return c.json({ ok: true });
+});
+
+// Campaigns with their ad groups (each ad group = one Spark ad)
+app.get("/api/campaigns", async (c) => {
+  const from = c.req.query("from") ?? "";
+  const [meta, camp, grp] = [
+    (await c.env.DB.prepare("SELECT campaign_id, advertiser_id, spark_code, adgroup_id, created_at FROM ads").all()).results as any[],
+    await aggregate(c.env, "campaign_id", from), await aggregate(c.env, "adgroup_id", from),
+  ];
+  const out = new Map<string, any>();
+  for (const m of meta) {
+    if (!out.has(m.campaign_id)) { const a = camp.get(m.campaign_id) ?? { spend: 0, revenue: 0, clicks: 0, conversions: 0 }; out.set(m.campaign_id, { campaign_id: m.campaign_id, advertiser_id: m.advertiser_id, spark_code: m.spark_code, created_at: m.created_at, ...a, roas: roasOf(a.spend, a.revenue), adgroups: [] }); }
+    const g = grp.get(m.adgroup_id) ?? { spend: 0, revenue: 0, clicks: 0, conversions: 0 };
+    out.get(m.campaign_id).adgroups.push({ adgroup_id: m.adgroup_id, ...g, roas: roasOf(g.spend, g.revenue) });
+  }
+  return c.json([...out.values()].sort((a, b) => b.spend - a.spend || b.created_at - a.created_at));
+});
+
+app.get("/api/overview", async (c) => {
+  const from = c.req.query("from") ?? day(now() - 6 * 864e5), ms = msOf(from);
+  const [sp, rv, one] = await c.env.DB.batch([
+    c.env.DB.prepare("SELECT day, SUM(spend) s FROM spend WHERE day>=? GROUP BY day").bind(from),
+    c.env.DB.prepare("SELECT date(ts/1000,'unixepoch') day, SUM(payout) r FROM conversions WHERE ts>=? GROUP BY day").bind(ms),
+    c.env.DB.prepare(`SELECT (SELECT COUNT(*) FROM clicks WHERE ts>=?1) clicks, (SELECT COUNT(*) FROM conversions WHERE ts>=?1) conversions,
+      (SELECT COUNT(*) FROM launches WHERE status='done' AND created_at>=?1) launches_done, (SELECT COUNT(*) FROM launches WHERE status='error' AND created_at>=?1) launches_error,
+      (SELECT COUNT(*) FROM appeal_log WHERE ts>=?1) appeals, (SELECT COUNT(*) FROM accounts WHERE status!='active') inactive_accounts`).bind(ms),
+  ]);
+  const days: Record<string, any> = {};
+  for (const r of sp.results as any[]) days[r.day] = { day: r.day, spend: r.s, revenue: 0 };
+  for (const r of rv.results as any[]) (days[r.day] ??= { day: r.day, spend: 0, revenue: 0 }).revenue = r.r;
+  return c.json({ daily: Object.values(days).sort((a: any, b: any) => a.day.localeCompare(b.day)), ...((one.results as any[])[0] ?? {}) });
+});
+app.get("/api/events", async (c) =>
+  c.json((await c.env.DB.prepare("SELECT v.ts, v.payout, v.click_id, k.spark_code, k.advertiser_id, k.campaign_id FROM conversions v LEFT JOIN clicks k ON k.click_id=v.click_id ORDER BY v.ts DESC LIMIT 50").all()).results));
+app.get("/api/appeals", async (c) => c.json((await c.env.DB.prepare("SELECT * FROM appeal_log ORDER BY ts DESC LIMIT 300").all()).results));
+app.post("/api/sync", async (c) => { c.executionCtx.waitUntil(runAll(c.env, true)); return c.json({ started: true }); });
+
+/* ============ background jobs (cron) ============ */
+// Account status: anything other than STATUS_ENABLE is treated as suspended. Spend history is never touched.
+async function refreshStatuses(env: Env, force = false) {
+  const rows = (await env.DB.prepare("SELECT advertiser_id, bc_key, status, status_note, last_checked FROM accounts").all()).results as any[];
+  const due = rows.filter((r) => r.status_note !== "manual" && (force || now() - (r.last_checked || 0) > 15 * 60_000));
+  const byBc = new Map<string, any[]>();
+  for (const r of due) (byBc.get(r.bc_key) ?? byBc.set(r.bc_key, []).get(r.bc_key)!).push(r);
+  const save = (id: string, status: string, note: string | null, bal?: number, cur?: string) =>
+    env.DB.prepare("UPDATE accounts SET status=?, status_note=?, balance=COALESCE(?,balance), currency=COALESCE(?,currency), last_checked=? WHERE advertiser_id=?").bind(status, note, bal ?? null, cur ?? null, now(), id).run();
+  for (const [bc, list] of byBc) {
+    for (let i = 0; i < list.length; i += 20) {
+      const chunk = list.slice(i, i + 20);
+      const apply = async (ids: string[]) => {
+        const d = await tt(env, bc, "/advertiser/info/", undefined, { advertiser_ids: ids, fields: ["name", "status", "balance", "currency"] });
+        const seen = new Set<string>();
+        for (const a of d.list ?? d ?? []) {
+          const id = String(a.advertiser_id); seen.add(id);
+          const ok = a.status === "STATUS_ENABLE";
+          await save(id, ok ? "active" : "suspended", ok ? null : String(a.status), a.balance, a.currency);
+        }
+        for (const id of ids) if (!seen.has(id)) await save(id, "error", "not returned by TikTok");
+      };
+      try { await apply(chunk.map((r) => r.advertiser_id)); }
+      catch { await pool(chunk, 3, async (r) => { try { await apply([r.advertiser_id]); } catch (e: any) { await save(r.advertiser_id, "error", String(e.message).slice(0, 140)); } }); }
+    }
+  }
+}
+
+// Daily spend per ad group (= per Spark ad). Re-pulls the last 3 days so late stats are corrected.
+async function syncSpend(env: Env) {
+  const accts = (await env.DB.prepare("SELECT DISTINCT a.advertiser_id, ac.bc_key FROM ads a JOIN accounts ac ON ac.advertiser_id=a.advertiser_id").all()).results as any[];
+  const ads = new Map(((await env.DB.prepare("SELECT adgroup_id, ad_id, campaign_id, advertiser_id, spark_code FROM ads").all()).results as any[]).map((a) => [a.adgroup_id, a]));
+  const start = day(now() - 3 * 864e5), end = day(now());
+  await pool(accts, 4, async (a) => {
+    await safe("spend " + a.advertiser_id, async () => {
+      let page = 1, total = 1;
+      while (page <= total && page < 20) {
+        const d = await tt(env, a.bc_key, "/report/integrated/get/", undefined, {
+          advertiser_id: a.advertiser_id, report_type: "BASIC", data_level: "AUCTION_ADGROUP", dimensions: ["adgroup_id", "stat_time_day"], metrics: ["spend"],
+          start_date: start, end_date: end, page, page_size: 1000, // VERIFY Smart+ ad groups appear at AUCTION_ADGROUP level
+        });
+        const st = (d.list ?? []).flatMap((row: any) => {
+          const ad = ads.get(String(row.dimensions.adgroup_id)); if (!ad) return [];
+          return [env.DB.prepare("INSERT INTO spend (day,advertiser_id,campaign_id,adgroup_id,ad_id,spark_code,spend) VALUES (?,?,?,?,?,?,?) ON CONFLICT(day,adgroup_id) DO UPDATE SET spend=excluded.spend")
+            .bind(String(row.dimensions.stat_time_day).slice(0, 10), ad.advertiser_id, ad.campaign_id, ad.adgroup_id, ad.ad_id, ad.spark_code, parseFloat(row.metrics.spend) || 0)];
+        });
+        for (let i = 0; i < st.length; i += 80) await env.DB.batch(st.slice(i, i + 80));
+        total = d.page_info?.total_page ?? 1; page++;
+      }
+    });
+  });
+}
+
+// Auto-appeal every rejected Smart+ ad (max 3 appeals per ad, 6h apart).
+async function autoAppeal(env: Env) {
+  const accts = (await env.DB.prepare("SELECT advertiser_id, bc_key FROM accounts WHERE status!='suspended' AND advertiser_id IN (SELECT DISTINCT advertiser_id FROM ads WHERE created_at>?)").bind(now() - 14 * 864e5).all()).results as any[];
+  await pool(accts, 4, async (a) => {
+    for (const st of ["AD_STATUS_AUDIT_DENIED", "AD_STATUS_PRIVACY_POLICY_REJECTED"]) {
+      let d: any;
+      try { d = await tt(env, a.bc_key, "/smart_plus/ad/get/", undefined, { advertiser_id: a.advertiser_id, filtering: { secondary_status: st }, page_size: 100 }); } catch { continue; }
+      for (const ad of d.list ?? []) {
+        const id = String(ad.smart_plus_ad_id);
+        const h = await env.DB.prepare("SELECT COUNT(*) n, MAX(ts) last FROM appeal_log WHERE ad_id=? AND result='ok'").bind(id).first<any>();
+        if ((h?.n ?? 0) >= 3 || now() - (h?.last ?? 0) < 6 * 3600_000) continue;
+        let result = "ok";
+        try { await tt(env, a.bc_key, "/smart_plus/ad/appeal/", { advertiser_id: a.advertiser_id, smart_plus_ad_id: id, appeal_reason: "The ad complies with TikTok's advertising policies. Please re-review." }); await env.DB.prepare("UPDATE ads SET appeals=appeals+1 WHERE ad_id=?").bind(id).run(); }
+        catch (e: any) { result = String(e.message).slice(0, 200); }
+        await env.DB.prepare("INSERT INTO appeal_log VALUES (?,?,?,?)").bind(now(), id, a.advertiser_id, result).run();
+      }
+    }
+  });
+}
+async function runAll(env: Env, force = false) {
+  await safe("status", () => refreshStatuses(env, force));
+  await Promise.all([safe("spend", () => syncSpend(env)), safe("appeal", () => autoAppeal(env))]);
+}
+
+export default {
+  fetch: app.fetch,
+  async queue(batch: MessageBatch<any>, env: Env) { for (const m of batch.messages) { await launchOne(env, m.body); m.ack(); } },
+  async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) { ctx.waitUntil(runAll(env)); },
+};

@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Launchpad</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{--bg:#09090d;--card:rgba(255,255,255,.04);--card2:rgba(255,255,255,.065);--line:rgba(255,255,255,.09);--ink:#eceef5;--mute:#8b90a3;--acc:#8b5cf6;--acc2:#a78bfa;--accbg:rgba(139,92,246,.16);--ok:#34d399;--okbg:rgba(52,211,153,.13);--bad:#f87171;--badbg:rgba(248,113,113,.14);--warn:#fbbf24;--warnbg:rgba(251,191,36,.13);color-scheme:dark}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{font:13.5px/1.45 Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg);display:flex;overflow:hidden;
+background-image:radial-gradient(900px 500px at 85% -10%,rgba(139,92,246,.2),transparent 60%),radial-gradient(700px 400px at -10% 110%,rgba(99,102,241,.12),transparent 60%)}
+/* sidebar */
+.side{width:232px;flex:none;height:100%;display:flex;flex-direction:column;padding:16px 12px;border-right:1px solid var(--line);background:rgba(9,9,13,.7);backdrop-filter:blur(12px);overflow:auto;z-index:15}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 8px 14px;font-weight:700;font-size:15px;letter-spacing:-.01em}
+.logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--acc),#6366f1);display:grid;place-items:center;font-size:14px}
+.bcbox{margin:0 4px 10px}.bcbox label{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--mute);font-weight:600;display:block;margin:0 4px 5px}
+.grp{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--mute);font-weight:600;margin:14px 10px 5px}
+.side a{display:flex;align-items:center;gap:11px;padding:8px 10px;border-radius:9px;color:#b4b8c9;text-decoration:none;font-weight:500;cursor:pointer}
+.side a:hover{background:var(--card);color:var(--ink)}.side a.on{background:var(--accbg);color:var(--acc2)}
+.side svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.side .cnt{margin-left:auto;font-size:11px;background:var(--badbg);color:var(--bad);border-radius:999px;padding:1px 7px;font-weight:600}
+.foot{margin-top:auto;padding:12px 8px 0;color:var(--mute);font-size:11.5px}
+/* main */
+.wrap{flex:1;min-width:0;display:flex;flex-direction:column;height:100%}
+.top{display:flex;align-items:center;gap:12px;padding:16px 24px 10px}
+.top h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.02em}.top .sub{color:var(--mute);font-size:12.5px;margin-top:1px}
+.sp{flex:1}.burger{display:none}
+.pill{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 12px;font-size:12px;color:var(--mute);display:flex;align-items:center;gap:7px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--mute)}.dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+main{flex:1;overflow:auto;padding:6px 24px 32px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.pad{padding:16px}.card h3{margin:0 0 4px;font-size:13.5px;font-weight:600}.card .hint{color:var(--mute);font-size:12px;margin:0 0 12px}
+.card h4{margin:14px 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--mute);font-weight:600}
+.split{display:grid;grid-template-columns:330px minmax(0,1fr) 290px;gap:14px;align-items:start}
+.cols2{display:grid;grid-template-columns:1.6fr 1fr;gap:14px;margin-top:14px}.cols2b{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.stack{display:flex;flex-direction:column;gap:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.wide{grid-column:1/-1}
+.f{display:flex;flex-direction:column;gap:4px}.f>span{font-size:11.5px;color:var(--mute)}
+input,select,textarea{font:inherit;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:9px;padding:8px 10px;width:100%}
+select option{background:#16161d}textarea{font:12.5px/1.5 "JetBrains Mono",monospace;resize:vertical}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px var(--accbg)}
+select.bc{width:100%;font-weight:600}
+.btn{font:600 12.5px Inter;border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:9px;padding:8px 13px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--acc2)}.btn:disabled{opacity:.4;cursor:not-allowed}.btn.p{background:var(--acc);border-color:var(--acc);color:#fff}.btn.p:hover{background:#7c4be6}.btn.sm{padding:5px 10px;font-size:12px}
+.cta{width:100%;padding:13px;font-size:14px;border-radius:11px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:4px 11px;font-size:12px;color:var(--mute);cursor:pointer;display:flex;gap:6px;align-items:center}
+.chip.on{background:var(--accbg);border-color:rgba(139,92,246,.5);color:var(--acc2)}
+.bar-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.alist{max-height:400px;overflow:auto;margin:10px -4px 0;padding:0 4px}
+.arow{display:grid;grid-template-columns:20px 1fr auto;gap:10px;align-items:center;padding:9px 10px;border-radius:10px;cursor:pointer;border:1px solid transparent}
+.arow:hover{background:var(--card)}.arow.on{background:var(--accbg);border-color:rgba(139,92,246,.35)}
+.arow input{width:16px;height:16px;accent-color:var(--acc);padding:0}.arow small{color:var(--mute);font:11px "JetBrains Mono",monospace;display:block}
+.code{font:11.5px "JetBrains Mono",monospace;color:var(--acc2);background:rgba(0,0,0,.3);border-radius:6px;padding:3px 8px}.code.miss{color:var(--bad);background:var(--badbg)}
+.tag{font-size:11px;font-weight:600;border-radius:6px;padding:2px 8px;display:inline-block;white-space:nowrap}
+.t-ok{color:var(--ok);background:var(--okbg)}.t-bad{color:var(--bad);background:var(--badbg)}.t-warn{color:var(--warn);background:var(--warnbg)}.t-acc{color:var(--acc2);background:var(--accbg)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--line)}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);font-weight:600;white-space:nowrap}tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:rgba(255,255,255,.025)}
+td.n,th.n{text-align:right;font:12.5px "JetBrains Mono",monospace}.tw{overflow-x:auto}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.tile{padding:14px 16px}.tile span{font-size:11.5px;color:var(--mute)}.tile b{display:block;font-size:24px;font-weight:650;margin-top:4px;letter-spacing:-.02em}.tile small{color:var(--mute);font-size:11.5px}
+.bar{height:5px;border-radius:5px;background:rgba(255,255,255,.07);margin-top:6px;overflow:hidden;min-width:70px}.bar i{display:block;height:100%;border-radius:5px}
+.li{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.li:last-child{border-bottom:0}.li .g{flex:1;min-width:0}.li .m{color:var(--mute);font-size:12px}
+.note{display:flex;flex-direction:column;gap:6px;padding:11px;border-radius:11px;background:rgba(0,0,0,.28);border:1px solid var(--line);margin-bottom:8px}
+.note .r{display:flex;justify-content:space-between;align-items:center;gap:8px}.note .m{color:var(--mute);font-size:12px}
+.mute{color:var(--mute)}.mono{font-family:"JetBrains Mono",monospace}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.pc{padding:16px;display:flex;flex-direction:column;gap:10px}.pc b{font-size:14px}.pc .meta{display:flex;gap:6px;flex-wrap:wrap}.pc .act{display:flex;gap:8px;margin-top:4px}
+.urlbox{display:flex;gap:8px;align-items:center;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:9px;padding:6px 6px 6px 12px}.urlbox code{flex:1;font:12px "JetBrains Mono",monospace;overflow-x:auto;white-space:nowrap;color:var(--acc2)}
+.steps{margin:0;padding-left:18px;color:#b4b8c9}.steps li{margin:6px 0}
+.chart{position:relative}.chart svg{width:100%;height:auto;display:block}
+.tip{position:absolute;pointer-events:none;background:#1a1a24;border:1px solid var(--line);border-radius:9px;padding:7px 10px;font-size:12px;display:none;white-space:nowrap;z-index:3}
+.leg{display:flex;gap:14px;font-size:12px;color:var(--mute);margin-bottom:6px}.leg i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px}
+#modal{position:fixed;inset:0;background:rgba(5,5,10,.6);backdrop-filter:blur(8px);display:none;place-items:center;z-index:30;padding:16px}
+#modal.show{display:grid}.mbox{width:min(560px,100%);background:#13131a;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.mh{padding:14px 16px;border-bottom:1px solid var(--line)}.mh b{font-size:15px}.mh p{margin:3px 0 0;color:var(--mute);font-size:12px}
+.mb{padding:12px 16px;max-height:50vh;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.mr{display:flex;gap:10px;align-items:center;font-size:12.5px;flex-wrap:wrap}.mr .t{min-width:62px;text-align:center}.mf{padding:12px 16px;border-top:1px solid var(--line);text-align:right}
+.prog{height:4px;background:rgba(255,255,255,.07)}.prog i{display:block;height:100%;background:var(--acc);transition:width .4s}
+#toast{position:fixed;right:18px;bottom:18px;background:#1c1c26;border:1px solid var(--line);padding:10px 14px;border-radius:10px;display:none;z-index:40;max-width:340px}
+.empty{padding:26px;text-align:center;color:var(--mute)}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:8px}
+@media(max-width:1180px){.split{grid-template-columns:320px minmax(0,1fr)}.split>.stack:last-child{grid-column:1/-1}}
+@media(max-width:980px){.cols2,.cols2b{grid-template-columns:1fr}}
+@media(max-width:860px){.side{position:fixed;left:0;top:0;transform:translateX(-100%);transition:transform .2s;width:250px;background:#0d0d13}.side.open{transform:none;box-shadow:0 0 0 100vmax rgba(0,0,0,.55)}
+.burger{display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--line);background:var(--card);border-radius:9px;color:var(--ink);cursor:pointer}
+.split{grid-template-columns:1fr}.tiles{grid-template-columns:1fr 1fr}.top{padding:12px 14px 6px}main{padding:6px 14px 24px}.alist{max-height:300px}.top .sub{display:none}}
+.skel{border-radius:12px;background:linear-gradient(90deg,rgba(255,255,255,.04),rgba(255,255,255,.09),rgba(255,255,255,.04));background-size:200% 100%;animation:sh 1.1s infinite linear}
+@keyframes sh{to{background-position:-200% 0}}
+.sk-row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.banner{display:flex;gap:12px;align-items:center;padding:12px 16px;border-radius:12px;margin-bottom:14px;border:1px solid rgba(251,191,36,.35);background:var(--warnbg)}
+.banner.info{border-color:rgba(139,92,246,.4);background:var(--accbg)}.banner .g{flex:1}.banner b{display:block}.banner span{color:var(--mute);font-size:12.5px}
+tr.sub td{background:rgba(0,0,0,.22);padding-top:8px;padding-bottom:8px;font-size:12.5px}tr.sub td:first-child{padding-left:34px}
+tr.clk{cursor:pointer}.car{display:inline-block;width:14px;color:var(--mute);transition:transform .15s}.open .car{transform:rotate(90deg)}
+.cc{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:9px;padding:6px 8px;position:relative}
+.cc:focus-within{border-color:var(--acc);box-shadow:0 0 0 3px var(--accbg)}
+.cc input{border:0;background:none;box-shadow:none!important;flex:1;min-width:110px;padding:3px}
+.cc .tg{background:var(--accbg);color:var(--acc2);border-radius:6px;padding:2px 4px 2px 8px;font-size:12px;display:flex;gap:4px;align-items:center}.cc .tg i{cursor:pointer;font-style:normal;padding:0 4px;opacity:.7}
+.dd{position:absolute;left:0;right:0;top:100%;margin-top:4px;background:#16161d;border:1px solid var(--line);border-radius:10px;max-height:220px;overflow:auto;z-index:20;display:none}
+.dd div{padding:8px 12px;cursor:pointer;display:flex;justify-content:space-between}.dd div:hover{background:var(--accbg)}.dd small{color:var(--mute)}
+.arow.off{opacity:.45;cursor:not-allowed}
+.sw{font-size:11px;color:var(--mute);margin-top:2px}
+</style></head>
+<body>
+<aside class="side" id="side">
+  <div class="brand"><div class="logo">L</div>Launchpad</div>
+  <div class="bcbox"><label for="bcSel">Business Center</label><select class="bc" id="bcSel"></select></div>
+  <nav id="nav"></nav>
+  <div class="foot">Auto-appeal and spend sync run every 5 minutes</div>
+</aside>
+<div class="wrap">
+  <div class="top"><button class="burger" id="burger" aria-label="Menu"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <div><h1 id="title">Home</h1><div class="sub" id="sub"></div></div><span class="sp"></span>
+    <span class="pill"><span class="dot" id="jd"></span><span id="jt">0 jobs running</span></span>
+    <button class="btn p" id="newL">New launch</button></div>
+  <main id="view"></main>
+</div>
+<div id="modal"><div class="mbox" id="mbox"></div></div>
+<div id="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+async function api(p,o={}){
+  if(!localStorage.key){localStorage.key=prompt("Enter your API key")||""}
+  const r=await fetch(p,{...o,headers:{"x-api-key":localStorage.key,"content-type":"application/json"},body:o.body?JSON.stringify(o.body):undefined});
+  if(r.status==401){localStorage.removeItem("key");throw new Error("Wrong API key. Reload and enter it again.")}
+  const j=await r.json();if(!r.ok)throw new Error(j.error||"Request failed");return j}
+
+const AGES=["AGE_13_17","AGE_18_24","AGE_25_34","AGE_35_44","AGE_45_54","AGE_55_100"];
+const DEF={name:"",mode:"CBO",budget_mode:"BUDGET_MODE_DAY",budget:50,bid:"",locations:[],age_groups:["AGE_25_34","AGE_35_44","AGE_45_54"],gender:"GENDER_UNLIMITED",adGroupCount:2,runDays:365,landing_url:"",clickid_param:"sub1",cta:"LEARN_MORE",card_image_id:"",identity_type:"AUTH_CODE",identity_id:"",pixel_id:"",optimization_event:"SHOPPING",objective:"WEB_CONVERSIONS"};
+const S={bc:localStorage.bc||"",bcs:[],all:[],accts:[],presets:[],countries:[],form:null,presetId:null,sel:new Set(),codes:"",q:"",onlySel:false,by:"creative",range:7,srange:0,sort:"spend",sfilter:"all",open:new Set(),running:0,fails:0,note:""};
+const IC={home:'<path d="M3 11l9-8 9 8v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/>',launch:'<path d="M12 3l5 6h-3.5v8h-3V9H7z"/><path d="M5 21h14"/>',presets:'<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',campaigns:'<rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/>',sparks:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/>',accounts:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.5 3.2-5.5 6.5-5.5s5.9 2 6.5 5.5"/><path d="M16 5a3.5 3.5 0 010 6.5M18 14.5c2 .6 3.2 2.4 3.5 5"/>',roas:'<path d="M4 20V11M10 20V4M16 20v-6M22 20H2"/>',tracker:'<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',history:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',appeals:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'};
+const NAV=[["Overview",[["home","Home","Your numbers at a glance"]]],
+ ["Ads",[["launch","Launch","Launch Spark ads across accounts"],["sparks","Sparks","Lifetime ROAS per Spark, across every account it ran on"],["campaigns","Campaigns","Every campaign, with its ad groups"],["presets","Presets","Saved launch setups"]]],
+ ["Analytics",[["roas","ROAS","Break ROAS down any way"],["accounts","Accounts","Ad accounts and their health"],["tracker","Tracker","Clicks, postbacks and setup"]]],
+ ["System",[["history","Launch history","Every launch and its result"],["appeals","Appeals","Auto-appeal log"],["settings","Settings","Business Centers and accounts"]]]];
+const PAGES={};NAV.forEach(g=>g[1].forEach(p=>PAGES[p[0]]={t:p[1],s:p[2]}));
+const money=n=>{n=+n||0;return(n<0?"-":"")+"$"+Math.abs(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})};
+const ago=ts=>{const s=Math.max(1,(Date.now()-ts)/1000|0);return s<90?s+"s ago":s<5400?(s/60|0)+"m ago":s<172800?(s/3600|0)+"h ago":(s/86400|0)+"d ago"};
+const fromDate=d=>d?new Date(Date.now()-(d-1)*864e5).toISOString().slice(0,10):"";
+const roasCol=r=>r>=1?"var(--ok)":"var(--bad)";
+function toast(m,bad){const t=$("#toast");t.textContent=m;t.style.borderColor=bad?"var(--bad)":"var(--line)";t.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display="none",4200)}
+const page=()=>(location.hash.replace(/^#\/?/,"")||"home");
+
+/* ---------- fast data layer: show cached data instantly, refresh in the background ---------- */
+const C={};try{Object.assign(C,JSON.parse(localStorage.lp_cache||"{}"))}catch{}
+const keep=()=>{try{localStorage.lp_cache=JSON.stringify(C)}catch{}};
+const get=async p=>{const j=await api(p);C[p]=j;keep();return j};
+const skeleton=()=>{$("#view").innerHTML='<div class="sk-row"><div class="skel" style="height:78px"></div><div class="skel" style="height:78px"></div><div class="skel" style="height:78px"></div><div class="skel" style="height:78px"></div></div><div class="skel" style="height:300px"></div>'};
+async function swr(paths,render){
+  const tok=swr.t=(swr.t||0)+1,pg=page(),cached=paths.map(p=>C[p]),hit=cached.every(x=>x!==undefined);
+  if(hit)render(...cached);else skeleton();
+  const fresh=await Promise.all(paths.map(get));
+  if(tok!==swr.t||page()!=pg)return;
+  if(!hit||JSON.stringify(fresh)!=JSON.stringify(cached))render(...fresh)}
+
+/* ---------- shell ---------- */
+const inBC=a=>!S.bc||a.bc_key==S.bc;
+async function loadBoot(b,c){S.bcs=b.bcs;S.presets=b.presets;S.all=b.accounts;S.countries=c;
+  if(!S.bcs.find(x=>x.id==S.bc))S.bc=S.bcs[0]?.id||"";
+  S.accts=S.all.filter(inBC);S.bad=S.all.filter(a=>a.status!="active").length;
+  $("#bcSel").innerHTML=S.bcs.map(b=>`<option value="${b.id}" ${b.id==S.bc?"selected":""}>${esc(b.name)}</option>`).join("")||"<option>No BC yet</option>"}
+async function boot(first){
+  if(first&&C["/api/bootstrap"]){await loadBoot(C["/api/bootstrap"],C["/api/countries"]||[]);go()}
+  const [b,c]=await Promise.all([get("/api/bootstrap"),get("/api/countries")]);await loadBoot(b,c);chrome();if(!first||!C.__went){C.__went=1;go()}else if(page()=="launch"||page()=="settings"||page()=="presets")go()}
+function chrome(){
+  const p=page();
+  $("#nav").innerHTML=NAV.map(([g,items])=>`<div class="grp">${g}</div>`+items.map(([k,l])=>`<a href="#/${k}" class="${p==k?"on":""}"><svg viewBox="0 0 24 24">${IC[k]}</svg>${l}${k=="appeals"&&S.fails?`<span class="cnt">${S.fails}</span>`:""}${k=="accounts"&&S.bad?`<span class="cnt">${S.bad}</span>`:""}</a>`).join("")).join("");
+  $("#title").textContent=PAGES[p]?.t||"Home";$("#sub").textContent=PAGES[p]?.s||"";
+  $("#jt").textContent=S.running+" jobs running";$("#jd").className="dot"+(S.running?" on":"");
+  $("#side").classList.remove("open")}
+function go(){clearTimeout(S.poll);chrome();const f=VIEW[page()]||VIEW.home;f().catch(e=>toast(e.message,1))}
+window.addEventListener("hashchange",go);
+$("#bcSel").onchange=e=>{S.bc=localStorage.bc=e.target.value;S.sel.clear();S.accts=S.all.filter(inBC);go()};
+$("#burger").onclick=()=>$("#side").classList.toggle("open");
+$("#newL").onclick=()=>{location.hash="#/launch"};
+
+/* ---------- helpers ---------- */
+const F=(label,html,cls="")=>`<label class="f ${cls}"><span>${label}</span>${html}</label>`;
+const inp=(k,t="text",ph="")=>`<input data-k="${k}" type="${t}" placeholder="${ph}">`;
+const selc=(k,o)=>`<select data-k="${k}">${o.map(x=>Array.isArray(x)?`<option value="${x[0]}">${x[1]}</option>`:`<option>${x}</option>`).join("")}</select>`;
+const rangeChips=(key="range",opts=[[1,"Today"],[7,"7 days"],[30,"30 days"]])=>`<div class="chips">${opts.map(([d,l])=>`<span class="chip ${S[key]==d?"on":""}" data-range="${d}" data-rk="${key}">${l}</span>`).join("")}</div>`;
+const sortChips=()=>`<div class="chips">${[["spend","Spend"],["roas","ROAS"],["profit","Profit"]].map(([k,l])=>`<span class="chip ${S.sort==k?"on":""}" data-sort="${k}">Sort: ${l}</span>`).join("")}</div>`;
+const sorter=rows=>rows.map(r=>({...r,profit:r.revenue-r.spend})).sort((a,b)=>(b[S.sort]||0)-(a[S.sort]||0));
+const sig=r=>r.spend<20?["Testing","t-warn"]:r.roas>=1.5?["Scale","t-ok"]:r.roas>=1?["Hold","t-acc"]:["Cut","t-bad"];
+const nameOf=()=>Object.fromEntries(S.all.map(a=>[a.advertiser_id,a.name]));
+const stTag=a=>a.status=="active"?"":a.status=="suspended"?`<span class="tag t-bad" title="${esc(a.status_note||a.note||"")}">suspended</span>`:`<span class="tag t-warn" title="${esc(a.status_note||a.note||"")}">error</span>`;
+function bindFilters(redraw){$("#view").onclick=e=>{const r=e.target.closest("[data-range]"),s=e.target.closest("[data-sort]");
+  if(r){S[r.dataset.rk||"range"]=+r.dataset.range;redraw()}if(s){S.sort=s.dataset.sort;redraw()}}}
+const sum=(rows,k)=>rows.reduce((a,r)=>a+(+r[k]||0),0);
+function chart(el,days,h=230){
+  const W=720,H=h,pl=44,pr=10,pt=10,pb=24,n=days.length;
+  if(!n){el.innerHTML='<div class="empty">No data in this range yet.</div>';return}
+  const mx=Math.max(1,...days.map(d=>Math.max(d.spend,d.revenue)))*1.12,x=i=>pl+(n==1?(W-pl-pr)/2:i*(W-pl-pr)/(n-1)),y=v=>pt+(H-pt-pb)*(1-v/mx);
+  const path=k=>days.map((d,i)=>(i?"L":"M")+x(i).toFixed(1)+" "+y(d[k]).toFixed(1)).join(" ");
+  const area=k=>path(k)+` L${x(n-1).toFixed(1)} ${H-pb} L${x(0).toFixed(1)} ${H-pb}Z`;
+  let g="";for(let i=0;i<=4;i++){const v=mx*i/4,yy=y(v);g+=`<line x1="${pl}" x2="${W-pr}" y1="${yy}" y2="${yy}" stroke="rgba(255,255,255,.07)"/><text x="${pl-8}" y="${yy+4}" text-anchor="end" fill="#8b90a3" font-size="10.5">$${v>=100?Math.round(v):v.toFixed(0)}</text>`}
+  const step=Math.ceil(n/7);const lab=days.map((d,i)=>i%step==0?`<text x="${x(i)}" y="${H-6}" text-anchor="middle" fill="#8b90a3" font-size="10.5">${d.day.slice(5)}</text>`:"").join("");
+  el.innerHTML=`<div class="leg"><span><i style="background:#8b5cf6"></i>Revenue</span><span><i style="background:#f87171"></i>Spend</span></div>
+  <div class="chart"><svg viewBox="0 0 ${W} ${H}"><defs><linearGradient id="gr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b5cf6" stop-opacity=".35"/><stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/></linearGradient></defs>
+  ${g}${lab}<path d="${area("revenue")}" fill="url(#gr)"/><path d="${path("revenue")}" fill="none" stroke="#8b5cf6" stroke-width="2.2"/><path d="${path("spend")}" fill="none" stroke="#f87171" stroke-width="2" stroke-dasharray="5 4"/>
+  <line id="cl" y1="${pt}" y2="${H-pb}" stroke="rgba(255,255,255,.25)" style="display:none"/></svg><div class="tip"></div></div>`;
+  const svg=el.querySelector("svg"),tip=el.querySelector(".tip"),cl=el.querySelector("#cl");
+  svg.onmousemove=e=>{const r=svg.getBoundingClientRect(),px=(e.clientX-r.left)/r.width*W;let i=Math.round((px-pl)/((W-pl-pr)/Math.max(1,n-1)));i=Math.max(0,Math.min(n-1,i));const d=days[i];
+    cl.setAttribute("x1",x(i));cl.setAttribute("x2",x(i));cl.style.display="";tip.style.display="block";tip.style.left=Math.min(r.width-150,Math.max(0,x(i)/W*r.width+10))+"px";tip.style.top="8px";
+    tip.innerHTML=`<b>${d.day}</b><br>Revenue ${money(d.revenue)}<br>Spend ${money(d.spend)}<br>ROAS ${d.spend?(d.revenue/d.spend).toFixed(2):"0.00"}x`};
+  svg.onmouseleave=()=>{tip.style.display="none";cl.style.display="none"}}
+const tr7=(r,name,extra)=>{const w=Math.min(100,(r.roas||0)/2*100),s=sig(r);return`<td class="n">${money(r.spend)}</td><td class="n">${money(r.revenue)}</td><td class="n" style="color:${roasCol(r.revenue/Math.max(r.spend,.0001))}">${money(r.revenue-r.spend)}</td><td class="n">${(r.roas||0).toFixed(2)}x<div class="bar"><i style="width:${w}%;background:${roasCol(r.roas)}"></i></div></td><td><span class="tag ${s[1]}">${s[0]}</span></td>`};
+const THEAD=(first,extra="")=>`<thead><tr><th>${first}</th>${extra}<th class="n">Spend</th><th class="n">Revenue</th><th class="n">Profit</th><th class="n" style="min-width:120px">ROAS</th><th>Signal</th></tr></thead>`;
+const LEGEND='<p class="mute" style="font-size:11.5px;margin:10px 2px 0">Signal: Scale at 1.5x ROAS or more, Hold at 1x or more, Cut below 1x, Testing until $20 spend.</p>';
+function statTable(rows,keyH,keyF,extra=null){
+  return`<div class="card tw"><table>${THEAD(keyH,extra?`<th>${extra.h}</th>`:"")}<tbody>${rows.map(r=>`<tr><td>${keyF(r)}</td>${extra?`<td>${extra.f(r)}</td>`:""}${tr7(r)}</tr>`).join("")||`<tr><td colspan="7" class="empty">No data yet. Numbers appear after ads spend and conversions come in.</td></tr>`}</tbody></table></div>`+LEGEND}
+
+/* ---------- Sparks: lifetime ROAS per Spark, merged across accounts ---------- */
+const inBCsparks=raw=>raw.map(s=>{const ac=s.accounts.filter(a=>{const x=S.all.find(z=>z.advertiser_id==a.advertiser_id);return !x||inBC(x)});
+  if(!ac.length)return null;const t={spend:sum(ac,"spend"),revenue:sum(ac,"revenue"),clicks:sum(ac,"clicks"),conversions:sum(ac,"conversions")};
+  const live=ac.some(a=>a.status=="active"),byNew=[...ac].sort((x,y)=>(y.first||0)-(x.first||0)),cur=byNew.find(a=>a.status=="active")||byNew[0];return{...s,...t,cur,roas:t.spend?t.revenue/t.spend:0,accounts:ac,state:live?"running":"needs_relaunch"}}).filter(Boolean);
+function relaunch(list){
+  const act=S.accts.filter(a=>a.status=="active"),used=new Set(),pairs=[];let skipped=0;
+  for(const s of list){const had=new Set(s.accounts.map(x=>x.advertiser_id));const a=act.find(x=>!had.has(x.advertiser_id)&&!used.has(x.advertiser_id));
+    if(a){used.add(a.advertiser_id);pairs.push([a,s.spark_code])}else skipped++}
+  pairs.sort((p,q)=>act.indexOf(p[0])-act.indexOf(q[0]));  // codes follow the account order used by the launcher
+  S.sel=new Set(pairs.map(p=>p[0].advertiser_id));S.codes=pairs.map(p=>p[1]).join("\n");S.note=`Relaunching ${pairs.length} Spark${pairs.length==1?"":"s"}. Results stay merged under the same Spark code.`+(skipped?` ${skipped} could not be placed: no free active account.`:"");
+  location.hash="#/launch"}
+const VIEW={};
+VIEW.sparks=async function(){
+  const draw=(raw)=>{const from=S.srange,all=inBCsparks(raw);S.sparkList=all;
+    const rows=sorter(all.filter(s=>S.sfilter=="all"||(S.sfilter=="need"?s.state=="needs_relaunch":s.state=="running"))),need=all.filter(s=>s.state=="needs_relaunch");
+    const sp=sum(all,"spend"),rv=sum(all,"revenue"),ro=sp?rv/sp:0;
+    $("#view").innerHTML=`<div class="bar-row">${rangeChips("srange",[[1,"Today"],[7,"7 days"],[30,"30 days"],[0,"Lifetime"]])}<span class="sp"></span><div class="chips">${[["all","All"],["run","Running"],["need","Needs relaunch"]].map(([k,l])=>`<span class="chip ${S.sfilter==k?"on":""}" data-sf="${k}">${l}</span>`).join("")}</div></div>
+    ${need.length?`<div class="banner"><div class="g"><b>${need.length} Spark${need.length>1?"s have":" has"} no live ad account</b><span>Their account is suspended or unreachable. ROAS history is kept. Relaunch on a fresh account and it keeps adding to the same Spark.</span></div><button class="btn p" id="rlAll">Relaunch all ${need.length}</button></div>`:""}
+    <div class="tiles"><div class="card tile"><span>Sparks tracked</span><b>${all.length}</b><small>${all.length-need.length} running</small></div><div class="card tile"><span>Spend</span><b>${money(sp)}</b><small>all accounts, ${from?"selected range":"lifetime"}</small></div><div class="card tile"><span>Revenue</span><b>${money(rv)}</b><small>from postbacks</small></div><div class="card tile"><span>ROAS</span><b style="color:${roasCol(ro)}">${ro.toFixed(2)}x</b><small>${money(rv-sp)} profit</small></div></div>
+    <div class="card tw" style="margin-top:14px"><table><thead><tr><th>Spark</th><th>Status</th><th>Current account</th><th class="n">Spend</th><th class="n">Revenue</th><th class="n" style="min-width:110px">Total ROAS</th><th class="n" style="min-width:120px">Current acct ROAS</th><th>Signal</th><th></th></tr></thead><tbody>${rows.map(s=>{const open=S.open.has(s.spark_code),need=s.state=="needs_relaunch",c=s.cur,cr=c?c.roas:0,cs=c?sig(c):["-","t-warn"],bar=(v)=>`<div class="bar"><i style="width:${Math.min(100,(v||0)/2*100)}%;background:${roasCol(v)}"></i></div>`;
+      return`<tr class="clk ${open?"open":""}" data-sp="${esc(s.spark_code)}"><td><span class="car">▸</span><span style="display:inline-block;vertical-align:middle">${sLabel(s)}</span> <button class="btn sm" data-ren="${esc(s.spark_code)}" title="Rename" style="padding:2px 7px">✎</button></td><td>${need?'<span class="tag t-bad">Needs relaunch</span>':'<span class="tag t-ok">Running</span>'}</td><td>${c?esc(c.name)+" "+stTag(c):"-"}<div class="sw">${s.accounts.length>1?s.accounts.length+" accounts so far":"first account"}</div></td><td class="n">${money(s.spend)}</td><td class="n">${money(s.revenue)}</td><td class="n" style="color:${roasCol(s.roas)}">${(s.roas||0).toFixed(2)}x${bar(s.roas)}</td><td class="n" style="color:${roasCol(cr)}">${c?cr.toFixed(2)+"x":"-"}${c?bar(cr):""}<div class="sw">${c?money(c.revenue-c.spend)+" profit":""}</div></td><td><span class="tag ${need?"t-bad":cs[1]}">${need?"Cut":cs[0]}</span></td><td>${need?`<button class="btn sm p" data-rl="${esc(s.spark_code)}">Relaunch</button>`:`<button class="btn sm" data-rl="${esc(s.spark_code)}">Run on another</button>`}</td></tr>`+
+      (open?s.accounts.map(a=>`<tr class="sub"><td>${esc(a.name)} <span class="mute mono" style="font-size:11px">${a.advertiser_id}</span> ${stTag(a)}</td><td colspan="2" class="mute">${a.adgroups} ad group${a.adgroups==1?"":"s"} · ${a.clicks} clicks · ${a.conversions} conv.${c&&a.advertiser_id==c.advertiser_id?' · <b style="color:var(--acc2)">current</b>':""}</td><td class="n">${money(a.spend)}</td><td class="n">${money(a.revenue)}</td><td class="n" style="color:${roasCol(a.roas)}">${(a.roas||0).toFixed(2)}x</td><td class="n" style="color:${roasCol(a.roas)}">${money(a.revenue-a.spend)}</td><td colspan="2"></td></tr>`).join(""):"")}).join("")||'<tr><td colspan="9" class="empty">No Sparks yet. Launch some and they show up here.</td></tr>'}</tbody></table></div><p class="mute" style="font-size:11.5px;margin:10px 2px 0">Total ROAS adds up every account the Spark ever ran on. Current account ROAS is only the newest live account, so you can see if it is still profitable after a relaunch. Signal follows the current account.</p>`;
+    $("#view").onclick=e=>{const rn=e.target.closest("[data-ren]");if(rn){e.stopPropagation();const sp=all.find(x=>x.spark_code==rn.dataset.ren),n=prompt("Name for this Spark (leave empty to clear)",sp?.name||"");if(n===null)return;api("/api/spark-name",{method:"POST",body:{spark_code:sp.spark_code,name:n}}).then(()=>{Object.keys(C).filter(k=>k.startsWith("/api/sparks")).forEach(k=>delete C[k]);VIEW.sparks()}).catch(e=>toast(e.message,1));return}
+      const b=e.target.closest("[data-rl]");if(b){e.stopPropagation();relaunch(all.filter(s=>s.spark_code==b.dataset.rl));return}
+      if(e.target.id=="rlAll"){relaunch(need);return}
+      const f=e.target.closest("[data-sf]");if(f){S.sfilter=f.dataset.sf;draw(raw);return}
+      const r=e.target.closest("[data-range]"),s=e.target.closest("[data-sort]");
+      if(r){S.srange=+r.dataset.range;VIEW.sparks();return}if(s){S.sort=s.dataset.sort;draw(raw);return}
+      const t=e.target.closest("[data-sp]");if(t){const k=t.dataset.sp;S.open.has(k)?S.open.delete(k):S.open.add(k);draw(raw)}}};
+  await swr([`/api/sparks?from=${fromDate(S.srange)}`],draw)};
+
+/* ---------- Home ---------- */
+VIEW.home=async function(){
+  const from=fromDate(S.range);
+  await swr([`/api/overview?from=${from}`,`/api/sparks?from=${from}`,"/api/launches","/api/appeals"],(ov,spk,la,ap)=>{
+  S.fails=ap.filter(a=>a.result!="ok").length;chrome();const cr=inBCsparks(spk);
+  const sp=ov.daily.reduce((a,d)=>a+d.spend,0),rv=ov.daily.reduce((a,d)=>a+d.revenue,0),ro=sp?rv/sp:0,need=cr.filter(s=>s.state=="needs_relaunch");
+  const top=[...cr].sort((a,b)=>(b.roas||0)-(a.roas||0)).filter(s=>s.spend>0).slice(0,5),bad=cr.filter(r=>r.spend>=20&&r.roas<1).sort((a,b)=>b.spend-a.spend).slice(0,4);
+  const nm=nameOf(),feed=[...ap.slice(0,6).map(a=>({ts:a.ts,t:a.result=="ok"?"Appealed":"Appeal failed",c:a.result=="ok"?"t-ok":"t-bad",m:"Ad "+a.ad_id})),
+    ...la.slice(0,8).map(l=>({ts:l.created_at,t:l.status=="done"?"Launched":l.status=="error"?"Launch failed":"Queued",c:l.status=="done"?"t-ok":l.status=="error"?"t-bad":"t-warn",m:(l.spark_code||"")+" → "+(nm[l.advertiser_id]||l.advertiser_id)}))].sort((a,b)=>b.ts-a.ts).slice(0,8);
+  $("#view").innerHTML=`<div class="bar-row">${rangeChips()}<span class="sp"></span><span class="mute" style="font-size:12px">${ov.clicks} clicks · ${ov.conversions} conversions${ov.clicks?` · ${(ov.conversions/ov.clicks*100).toFixed(1)}% CR`:""}</span></div>
+  ${need.length?`<div class="banner"><div class="g"><b>${need.length} Spark${need.length>1?"s":""} need${need.length>1?"":"s"} a new account</b><span>${S.bad} account${S.bad==1?" is":"s are"} suspended or unreachable. Spend and revenue so far are kept.</span></div><a class="btn p" href="#/sparks">Review and relaunch</a></div>`:""}
+  <div class="tiles"><div class="card tile"><span>Spend</span><b>${money(sp)}</b><small>${ov.launches_done} launches done</small></div><div class="card tile"><span>Revenue</span><b>${money(rv)}</b><small>from postbacks</small></div>
+  <div class="card tile"><span>Profit</span><b style="color:${rv>=sp?"var(--ok)":"var(--bad)"}">${money(rv-sp)}</b><small>revenue minus spend</small></div><div class="card tile"><span>ROAS</span><b style="color:${roasCol(ro)}">${ro.toFixed(2)}x</b><small>${ov.appeals} appeals sent</small></div></div>
+  <div class="cols2"><div class="card pad"><h3>Spend vs revenue</h3><p class="hint">Daily, all Business Centers</p><div id="ch"></div></div>
+  <div class="card pad"><h3>Needs attention</h3><p class="hint">Losing money or failing</p>
+    ${bad.map(r=>`<div class="li"><div class="g">${r.name?esc(r.name):`<span class="mono">${esc(r.spark_code)}</span>`}<div class="m">${money(r.spend)} spent, ${money(r.revenue)} back</div></div><span class="tag t-bad">${(r.roas||0).toFixed(2)}x</span></div>`).join("")}
+    ${ov.launches_error?`<div class="li"><div class="g">${ov.launches_error} failed launches<div class="m">Check Launch history for the reason</div></div><a class="btn sm" href="#/history">View</a></div>`:""}
+    ${S.fails?`<div class="li"><div class="g">${S.fails} appeals failed<div class="m">TikTok refused or the ad can't be appealed</div></div><a class="btn sm" href="#/appeals">View</a></div>`:""}
+    ${!bad.length&&!ov.launches_error&&!S.fails?'<div class="empty">All clear.</div>':""}</div></div>
+  <div class="cols2b"><div class="card pad"><h3>Top Sparks</h3><p class="hint">Best ROAS in range</p>
+    ${top.map(r=>`<div class="li"><div class="g">${r.name?esc(r.name):`<span class="mono">${esc(r.spark_code)}</span>`}<div class="bar"><i style="width:${Math.min(100,(r.roas||0)/2*100)}%;background:${roasCol(r.roas)}"></i></div></div><div style="text-align:right"><b style="color:${roasCol(r.roas)}">${(r.roas||0).toFixed(2)}x</b><div class="m">${money(r.spend)}</div></div></div>`).join("")||'<div class="empty">No Spark data yet.</div>'}
+    <a class="btn sm" href="#/sparks" style="display:inline-block;margin-top:10px">All Sparks</a></div>
+  <div class="card pad"><h3>Activity</h3><p class="hint">Launches and appeals</p>${feed.map(f=>`<div class="li"><span class="tag ${f.c}">${f.t}</span><div class="g mono" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.m)}</div><span class="m">${ago(f.ts)}</span></div>`).join("")||'<div class="empty">Nothing yet.</div>'}</div></div>`;
+  chart($("#ch"),ov.daily);bindFilters(()=>VIEW.home())})};
+
+/* ---------- Launch ---------- */
+const codeLines=()=>S.codes.split("\n").map(s=>s.trim()).filter(Boolean).map(l=>{const i=l.indexOf("|");return i<0?[l,""]:[l.slice(0,i).trim(),l.slice(i+1).trim()]});
+const codesArr=()=>codeLines().map(x=>x[0]);
+const sLabel=s=>s.name?`<b>${esc(s.name)}</b><div class="sw mono">${esc(s.spark_code)}</div>`:`<span class="code">${esc(s.spark_code)}</span>`;
+const chosen=()=>S.accts.filter(a=>S.sel.has(a.advertiser_id)&&a.status=="active");
+const cname=id=>S.countries.find(c=>c.id==id)?.name||id;
+function drawCountries(){const el=$("#cc");if(!el)return;const L=S.form.locations||[];
+  el.querySelectorAll(".tg").forEach(x=>x.remove());const inp=el.querySelector("input");
+  L.forEach(id=>{const t=document.createElement("span");t.className="tg";t.innerHTML=`${esc(cname(id))}<i data-rm="${id}">×</i>`;el.insertBefore(t,inp)})}
+function ddOpen(q){const dd=$("#dd"),L=S.form.locations||[];q=q.toLowerCase();
+  const m=S.countries.filter(c=>!L.includes(c.id)&&(c.name.toLowerCase().includes(q)||c.code.toLowerCase()==q)).slice(0,30);
+  dd.innerHTML=m.map(c=>`<div data-add="${c.id}">${esc(c.name)}<small>${c.code}</small></div>`).join("")||(/^\d+$/.test(q)?`<div data-add="${q}">Add location ID ${q}</div>`:'<div class="mute">No match</div>');dd.style.display="block"}
+VIEW.launch=async function(){
+  S.form=S.form||{...DEF};if(!Array.isArray(S.form.locations))S.form.locations=String(S.form.locations||"").split(",").map(s=>s.trim()).filter(Boolean);
+  const none=!S.accts.length;
+  $("#view").innerHTML=`${S.note?`<div class="banner info"><div class="g"><b>${esc(S.note)}</b><span>Check the accounts and codes below, then launch.</span></div><button class="btn sm" id="noteX">Dismiss</button></div>`:""}<div class="split">
+  <div class="card pad"><h3>Preset and settings</h3><p class="hint">Everything is editable before launch</p>
+    <select id="pre"><option value="">Start from scratch</option>${S.presets.map(p=>`<option value="${p.id}" ${p.id==S.presetId?"selected":""}>${esc(p.name)}</option>`).join("")}</select>
+    <div class="grid2" style="margin-top:12px">
+    ${F("Campaign name",inp("name"),"wide")}${F("Budget type",selc("mode",["CBO","ABO"]))}${F("Budget mode",selc("budget_mode",[["BUDGET_MODE_DAY","Daily"],["BUDGET_MODE_DYNAMIC_DAILY_BUDGET","Dynamic daily"]]))}${F("Budget ($)",inp("budget","number"))}
+    ${F("Bid (optional)",inp("bid","number"))}${F("Ad groups per campaign",inp("adGroupCount","number"))}${F("Run length (days)",inp("runDays","number"))}
+    ${F("Gender",selc("gender",["GENDER_UNLIMITED","GENDER_MALE","GENDER_FEMALE"]),"wide")}
+    <div class="f wide"><span>Countries</span><div class="cc" id="cc"><input id="ccq" placeholder="Type a country, e.g. United"><div class="dd" id="dd"></div></div></div>
+    <div class="f wide"><span>Ages</span><div class="chips">${AGES.map(a=>`<label class="chip" data-agechip="${a}"><input type="checkbox" data-age="${a}" hidden>${a.replace("AGE_","").replace("_","–")}</label>`).join("")}</div></div>
+    ${F("Affiliate link (lander)",inp("landing_url","url","https://offers.network.com/?o=123"),"wide")}
+    ${F("Click ID parameter",inp("clickid_param"))}${F("Call to action",inp("cta"))}
+    ${F("Pop-up card image ID",inp("card_image_id"))}${F("Identity type",selc("identity_type",["AUTH_CODE","BC_AUTH_TT","TT_USER"]))}
+    ${F("Identity ID",inp("identity_id"))}${F("Pixel ID",inp("pixel_id"))}${F("Optimization event",inp("optimization_event"),"wide")}</div>
+    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn" id="saveP" ${S.presetId?"":"disabled"}>Update preset</button><button class="btn" id="saveNew">Save as new</button></div></div>
+  <div class="card pad"><h3>Spark codes <span class="mute" id="sc"></span></h3>
+    <textarea id="codes" rows="5" placeholder="One Spark code per line. Optional name after a bar: code | My name. Line 1 goes to the first selected account, line 2 to the second.">${esc(S.codes)}</textarea>
+    <h4>Accounts <span id="selN" class="mute" style="text-transform:none;letter-spacing:0"></span></h4>
+    <div style="display:flex;gap:8px"><input id="q" placeholder="Find an account" value="${esc(S.q)}"><button class="btn" id="allB">Select all</button><button class="btn" id="clrB">Clear</button></div>
+    <div class="chips" style="margin-top:8px"><span class="chip ${S.onlySel?"":"on"}" data-f="all">All ${S.accts.length}</span><span class="chip ${S.onlySel?"on":""}" data-f="sel">Selected</span></div>
+    <div class="alist" id="alist"></div>
+    ${none?`<div class="empty">No accounts in this BC yet.<br><a class="btn p sm" href="#/settings" style="display:inline-block;margin-top:8px">Import from the BC</a></div>`:""}
+    <div style="margin-top:14px"><div id="sum" class="mute" style="margin-bottom:8px;font-size:12px"></div><button class="btn p cta" id="go">Launch</button></div></div>
+  <div class="stack"><div class="card pad"><h3>Notifications</h3><p class="hint">Appeals and failures</p><div id="notes"><div class="skel" style="height:90px"></div></div></div></div></div>`;
+  fill();drawAccts();upd();drawCountries();
+  Promise.all([get("/api/appeals"),get("/api/launches")]).then(([ap,la])=>{const el=$("#notes");if(!el)return;
+    const notes=[...ap.slice(0,5).map(a=>({ts:a.ts,t:a.result=="ok"?"APPEALED":"APPEAL FAILED",c:a.result=="ok"?"t-ok":"t-bad",m:"Ad "+a.ad_id})),
+      ...la.filter(l=>l.status=="error").slice(0,3).map(l=>({ts:l.created_at,t:"LAUNCH FAILED",c:"t-bad",m:l.advertiser_id+": "+(l.error||"error")}))].sort((a,b)=>b.ts-a.ts).slice(0,6);
+    el.innerHTML=notes.map(n=>`<div class="note"><div class="r"><span class="tag ${n.c}">${n.t}</span><span class="m">${ago(n.ts)}</span></div><span class="m">${esc(n.m)}</span></div>`).join("")||'<div class="empty">Nothing yet.</div>'}).catch(()=>{});
+  $("#view").oninput=e=>{const t=e.target;
+    if(t.id=="ccq"){ddOpen(t.value);return}
+    if(t.dataset.k)S.form[t.dataset.k]=t.type=="number"&&t.value!==""?+t.value:t.value;
+    if(t.dataset.age){S.form.age_groups=[...document.querySelectorAll("[data-age]:checked")].map(x=>x.dataset.age);fill()}
+    if(t.id=="codes"){S.codes=t.value;drawAccts()}
+    if(t.id=="q"){S.q=t.value;drawAccts();return}upd()};
+  $("#view").onfocusin=e=>{if(e.target.id=="ccq")ddOpen(e.target.value)};
+  $("#view").onclick=e=>{
+    const add=e.target.closest("[data-add]");if(add){const L=S.form.locations;if(!L.includes(add.dataset.add))L.push(add.dataset.add);$("#ccq").value="";$("#dd").style.display="none";drawCountries();return}
+    const rm=e.target.closest("[data-rm]");if(rm){S.form.locations=S.form.locations.filter(x=>x!=rm.dataset.rm);drawCountries();return}
+    if(!e.target.closest("#cc")&&$("#dd"))$("#dd").style.display="none";
+    if(e.target.id=="noteX"){S.note="";VIEW.launch();return}
+    const r=e.target.closest(".arow");
+    if(r&&!r.classList.contains("off")){const id=r.dataset.id;S.sel.has(id)?S.sel.delete(id):S.sel.add(id);drawAccts();upd();return}
+    const f=e.target.closest("[data-f]");if(f){S.onlySel=f.dataset.f=="sel";document.querySelectorAll("[data-f]").forEach(x=>x.classList.toggle("on",x==f));drawAccts()}};
+  $("#allB").onclick=()=>{S.accts.filter(a=>a.status=="active").forEach(a=>S.sel.add(a.advertiser_id));drawAccts();upd()};
+  $("#clrB").onclick=()=>{S.sel.clear();drawAccts();upd()};
+  $("#pre").onchange=e=>{const p=S.presets.find(x=>x.id==e.target.value);S.presetId=p?.id||null;S.form={...DEF,...(p?JSON.parse(p.config):{})};VIEW.launch()};
+  $("#saveP").onclick=async()=>{const p=S.presets.find(x=>x.id==S.presetId);await api("/api/presets",{method:"POST",body:{id:p.id,name:p.name,config:S.form}});toast("Preset updated");boot()};
+  $("#saveNew").onclick=async()=>{const name=prompt("Name for the new preset");if(!name)return;const r=await api("/api/presets",{method:"POST",body:{name,config:S.form}});S.presetId=r.id;toast("Preset saved");await boot();VIEW.launch()};
+  $("#go").onclick=startLaunch};
+function fill(){document.querySelectorAll("[data-k]").forEach(el=>el.value=S.form[el.dataset.k]??"");
+  document.querySelectorAll("[data-agechip]").forEach(el=>{const on=(S.form.age_groups||[]).includes(el.dataset.agechip);el.querySelector("input").checked=on;el.classList.toggle("on",on)})}
+function drawAccts(){const codes=codesArr(),ch=chosen(),idx=new Map(ch.map((a,i)=>[a.advertiser_id,i])),q=S.q.toLowerCase();
+  const rows=S.accts.filter(a=>(!S.onlySel||S.sel.has(a.advertiser_id))&&(a.name+a.advertiser_id).toLowerCase().includes(q));
+  $("#alist").innerHTML=rows.map(a=>{const off=a.status!="active",on=S.sel.has(a.advertiser_id)&&!off,i=idx.get(a.advertiser_id);
+    const c=on?(codes[i]?`<span class="code">${esc(codes[i])}</span>`:`<span class="code miss">no code</span>`):stTag(a);
+    return`<div class="arow ${on?"on":""} ${off?"off":""}" data-id="${a.advertiser_id}"><input type="checkbox" ${on?"checked":""} ${off?"disabled":""} tabindex="-1"><div>${esc(a.name)}<small>${a.advertiser_id}</small></div>${c}</div>`}).join("")}
+function upd(){const n=chosen().length,c=codesArr().length,g=+S.form.adGroupCount||1;$("#sc").textContent=c?`(${c})`:"";$("#selN").textContent=n?`${n} selected`:"";
+  $("#sum").innerHTML=`${n} campaigns, ${n*g} ad groups, ${n*g} ads`+(c<n?` · <span style="color:var(--bad)">add ${n-c} more codes</span>`:c>n?` · <span style="color:var(--warn)">${c-n} codes unused</span>`:"");
+  const b=$("#go");b.disabled=!n||c<n||!S.form.landing_url||!(S.form.locations||[]).length;b.textContent=n?`Launch ${n} campaign${n>1?"s":""}`:"Select accounts to launch"}
+async function startLaunch(){
+  const accounts=chosen().map(a=>a.advertiser_id);if(!confirm(`Launch ${accounts.length} campaigns?`))return;const since=Date.now()-5000;
+  try{const pid=S.presetId||(await api("/api/presets",{method:"POST",body:{name:"Last launch",config:S.form}})).id;
+    await api("/api/launch",{method:"POST",body:{presetId:pid,bc:S.bc,accounts,sparkCodes:codesArr().slice(0,accounts.length),overrides:{...S.form,locations:S.form.locations}}});
+    const nms=codeLines().slice(0,accounts.length).filter(x=>x[1]);await Promise.all(nms.map(([c,n])=>api("/api/spark-name",{method:"POST",body:{spark_code:c,name:n}})));Object.keys(C).filter(k=>k.startsWith("/api/sparks")).forEach(k=>delete C[k]);S.running=accounts.length;S.note="";chrome();runModal(since,accounts)}catch(e){toast(e.message,1)}}
+function runModal(since,accts){const m=$("#modal");m.classList.add("show");const nm=nameOf();
+  const tick=async()=>{const all=await api("/api/launches");const mine=all.filter(l=>l.created_at>=since&&accts.includes(l.advertiser_id)).reverse();
+    const done=mine.filter(l=>l.status!="queued").length,tot=accts.length;S.running=Math.max(0,tot-done);chrome();
+    $("#mbox").innerHTML=`<div class="mh"><b>Launching… ${done} / ${tot}</b><p>Runs in the background. Every campaign also appears in Launch history.</p></div><div class="prog"><i style="width:${tot?done/tot*100:0}%"></i></div>
+    <div class="mb">${mine.map(l=>`<div class="mr"><span class="tag t ${l.status=="done"?"t-ok":l.status=="error"?"t-bad":"t-warn"}">${l.status=="done"?"success":l.status}</span><span class="mono">${esc(l.spark_code)}</span><span class="mute">→</span><span>${esc(nm[l.advertiser_id]||l.advertiser_id)}</span>${l.error?`<span class="mute" style="font-size:11.5px">${esc(l.error)}</span>`:""}</div>`).join("")||'<div class="empty">Starting…</div>'}</div>
+    <div class="mf"><button class="btn" id="mx">${done<tot?"Hide":"Close"}</button></div>`;
+    $("#mx").onclick=()=>{m.classList.remove("show");clearTimeout(S.mp);delete C["/api/launches"];location.hash="#/history"};
+    if(done<tot)S.mp=setTimeout(tick,1200)};tick()}
+
+/* ---------- Presets ---------- */
+VIEW.presets=async function(){
+  $("#view").innerHTML=`<div class="bar-row"><span class="mute">Pick a preset in Launch, tweak it, then save it as new to make a variation.</span><span class="sp"></span><a class="btn p" href="#/launch">New preset</a></div>
+  <div class="pgrid">${S.presets.filter(p=>p.name!="Last launch").map(p=>{const c=JSON.parse(p.config),L=(Array.isArray(c.locations)?c.locations:String(c.locations||"").split(",")).filter(Boolean);return`<div class="card pc"><b>${esc(p.name)}</b>
+  <div class="meta"><span class="tag t-acc">${c.mode}</span><span class="tag t-acc">$${c.budget}${c.budget_mode=="BUDGET_MODE_DYNAMIC_DAILY_BUDGET"?" dynamic":"/day"}</span><span class="tag t-acc">${c.adGroupCount} ad groups</span>${L.slice(0,3).map(id=>`<span class="tag t-acc">${esc(cname(id))}</span>`).join("")}${L.length>3?`<span class="tag t-acc">+${L.length-3}</span>`:""}</div>
+  <span class="mute" style="font-size:12px;word-break:break-all">Card ${esc(c.card_image_id||"none")} · ${esc(c.landing_url||"no lander")}</span>
+  <div class="act"><button class="btn p" data-use="${p.id}">Use</button><button class="btn" data-dup="${p.id}">Duplicate</button><button class="btn" data-del="${p.id}" style="margin-left:auto;color:var(--bad)">Delete</button></div></div>`}).join("")||'<div class="card empty" style="grid-column:1/-1">No presets yet. Build a setup in Launch and choose Save as new.</div>'}</div>`;
+  $("#view").onclick=async e=>{const u=e.target.dataset.use,d=e.target.dataset.dup,x=e.target.dataset.del;
+    if(u){S.presetId=u;S.form={...DEF,...JSON.parse(S.presets.find(p=>p.id==u).config)};location.hash="#/launch"}
+    if(x){const p=S.presets.find(p=>p.id==x);if(!confirm(`Delete preset "${p.name}"? This cannot be undone.`))return;await api("/api/presets/"+x,{method:"DELETE"});if(S.presetId==x)S.presetId=null;toast("Preset deleted");await boot();VIEW.presets()}
+    if(d){const name=prompt("Name for the copy");if(!name)return;const r=await api(`/api/presets/${d}/duplicate`,{method:"POST",body:{name,overrides:{}}});
+      S.presetId=r.id;S.form={...DEF,...r.config};toast("Copy created. Edit it and choose Update preset.");await boot();location.hash="#/launch"}}};
+
+/* ---------- Campaigns (with ad groups) / Accounts ---------- */
+VIEW.campaigns=async function(){
+  const from=fromDate(S.range);
+  await swr([`/api/campaigns?from=${from}`],raw=>{
+  const nm=nameOf(),rows=raw.filter(c=>{const x=S.all.find(z=>z.advertiser_id==c.advertiser_id);return !x||inBC(x)});
+  const draw=()=>{const list=sorter(rows);
+    $("#view").innerHTML=`<div class="bar-row">${rangeChips()}${sortChips()}</div><div class="card tw"><table>${THEAD("Campaign",'<th>Account · Spark</th>')}<tbody>${list.map(c=>{const open=S.open.has("c"+c.campaign_id);
+      return`<tr class="clk ${open?"open":""}" data-c="${c.campaign_id}"><td><span class="car">▸</span><span class="mono">${esc(c.campaign_id)}</span><div class="sw">${c.adgroups.length} ad group${c.adgroups.length==1?"":"s"}</div></td><td>${esc(nm[c.advertiser_id]||c.advertiser_id)} <span class="code">${esc(c.spark_code)}</span></td>${tr7(c)}</tr>`+
+      (open?sorter(c.adgroups).map(g=>`<tr class="sub"><td colspan="2" class="mono">${esc(g.adgroup_id)}<span class="mute"> · ${g.clicks} clicks · ${g.conversions} conv.</span></td><td class="n">${money(g.spend)}</td><td class="n">${money(g.revenue)}</td><td class="n" style="color:${roasCol(g.roas)}">${money(g.revenue-g.spend)}</td><td class="n" style="color:${roasCol(g.roas)}">${(g.roas||0).toFixed(2)}x</td><td></td></tr>`).join(""):"")}).join("")||'<tr><td colspan="8" class="empty">No campaigns yet.</td></tr>'}</tbody></table></div>${LEGEND}`;
+    $("#view").onclick=e=>{const t=e.target.closest("[data-c]");if(t){const k="c"+t.dataset.c;S.open.has(k)?S.open.delete(k):S.open.add(k);draw();return}
+      const r=e.target.closest("[data-range]"),s=e.target.closest("[data-sort]");if(r){S.range=+r.dataset.range;VIEW.campaigns()}if(s){S.sort=s.dataset.sort;draw()}}};draw()})};
+VIEW.accounts=async function(){
+  const from=fromDate(S.range);
+  await swr([`/api/roas?by=ad_account&from=${from}`,"/api/launches"],(rows,la)=>{
+  const byId=Object.fromEntries(rows.map(r=>[r.key,r])),cnt={};la.forEach(l=>cnt[l.advertiser_id]=(cnt[l.advertiser_id]||0)+1);
+  const list=S.accts.map(a=>({key:a.advertiser_id,spend:0,revenue:0,roas:0,...(byId[a.advertiser_id]||{}),acc:a}));
+  $("#view").innerHTML=`<div class="bar-row">${rangeChips()}${sortChips()}</div>`+statTable(sorter(list),"Account",r=>`${esc(r.acc.name)} ${stTag(r.acc)}<div class="sw mono">${r.key}${r.acc.balance!=null?` · balance ${money(r.acc.balance)}`:""}</div>`,{h:"Launches",f:r=>cnt[r.key]||0});bindFilters(()=>VIEW.accounts())})};
+
+/* ---------- ROAS ---------- */
+VIEW.roas=async function(){
+  const from=fromDate(S.range),by=S.by;
+  await swr([`/api/roas?by=${by}&from=${from}`,`/api/overview?from=${from}`],(rows,ov)=>{
+  const sp=ov.daily.reduce((a,d)=>a+d.spend,0),rv=ov.daily.reduce((a,d)=>a+d.revenue,0),ro=sp?rv/sp:0;
+  const G=[["creative","Spark"],["ad_account","Ad account"],["campaign","Campaign"],["adgroup","Ad group"]],nm=nameOf();
+  $("#view").innerHTML=`<div class="bar-row">${rangeChips()}</div>
+  <div class="tiles"><div class="card tile"><span>Spend</span><b>${money(sp)}</b></div><div class="card tile"><span>Revenue</span><b>${money(rv)}</b></div><div class="card tile"><span>Profit</span><b style="color:${roasCol(ro)}">${money(rv-sp)}</b></div><div class="card tile"><span>ROAS</span><b style="color:${roasCol(ro)}">${ro.toFixed(2)}x</b></div></div>
+  <div class="card pad" style="margin-top:14px"><div id="ch"></div></div>
+  <div class="bar-row" style="margin-top:16px"><div class="chips">${G.map(([k,l])=>`<span class="chip ${k==by?"on":""}" data-by="${k}">By ${l.toLowerCase()}</span>`).join("")}</div><span class="sp"></span>${sortChips()}</div>`+
+  statTable(sorter(rows),G.find(g=>g[0]==by)[1],r=>by=="ad_account"?`${esc(nm[r.key]||r.key)} <span class="mute mono" style="font-size:11px">${r.key}</span>`:`<span class="mono">${esc(r.key)}</span>`);
+  chart($("#ch"),ov.daily);
+  $("#view").onclick=e=>{const b=e.target.closest("[data-by]");if(b){S.by=b.dataset.by;VIEW.roas();return}const r=e.target.closest("[data-range]"),s=e.target.closest("[data-sort]");if(r){S.range=+r.dataset.range;VIEW.roas()}if(s){S.sort=s.dataset.sort;VIEW.roas()}}})};
+
+/* ---------- Tracker ---------- */
+VIEW.tracker=async function(){
+  const from=fromDate(S.range);
+  await swr([`/api/overview?from=${from}`,"/api/events"],(ov,ev)=>{
+  const origin=location.protocol=="file:"?"https://your-worker.workers.dev":location.origin,pb=`${origin}/postback?clickid={sub1}&payout={payout}`,nm=nameOf();
+  $("#view").innerHTML=`<div class="bar-row">${rangeChips()}</div>
+  <div class="tiles"><div class="card tile"><span>Clicks</span><b>${ov.clicks}</b></div><div class="card tile"><span>Conversions</span><b>${ov.conversions}</b></div><div class="card tile"><span>Conv. rate</span><b>${ov.clicks?(ov.conversions/ov.clicks*100).toFixed(1):"0.0"}%</b></div><div class="card tile"><span>Revenue</span><b>${money(ov.daily.reduce((a,d)=>a+d.revenue,0))}</b></div></div>
+  <div class="cols2b"><div class="card pad"><h3>Postback URL</h3><p class="hint">Give this to your affiliate network</p>
+    <div class="urlbox"><code>${esc(pb)}</code><button class="btn sm" id="cp">Copy</button></div>
+    <ol class="steps"><li>In your network, add a global or offer postback with this URL. If you set a PB_SECRET on the Worker, add <span class="mono">&amp;key=YOUR_SECRET</span>.</li><li>Map <b>{sub1}</b> to the click ID parameter (default sub1) and <b>{payout}</b> to the payout, using your network's macro names.</li><li>Every ad sends clicks through <span class="mono">${esc(origin)}/click</span>. The Spark code, account, campaign and ad group are written into that link when the ad is created, so a conversion always lands on the right Spark, even if the account is later suspended.</li></ol></div>
+  <div class="card pad"><h3>Recent conversions</h3><p class="hint">Latest postbacks received</p>${ev.slice(0,8).map(e=>`<div class="li"><div class="g"><span class="code">${esc(e.spark_code||"unknown")}</span><div class="m">${esc(nm[e.advertiser_id]||e.advertiser_id||"no click match")}</div></div><div style="text-align:right"><b style="color:var(--ok)">${money(e.payout)}</b><div class="m">${ago(e.ts)}</div></div></div>`).join("")||'<div class="empty">No postbacks yet.</div>'}</div></div>`;
+  $("#cp").onclick=()=>{navigator.clipboard?.writeText(pb);toast("Postback URL copied")};bindFilters(()=>VIEW.tracker())})};
+
+/* ---------- History / Appeals ---------- */
+VIEW.history=async function(){
+  const nm=nameOf();
+  await swr(["/api/launches"],r=>{
+  $("#view").innerHTML=`<div class="card tw"><table><thead><tr><th>Time</th><th>Account</th><th>Spark code</th><th>Campaign</th><th>Status</th></tr></thead><tbody>${
+  r.map(l=>`<tr><td class="mute">${ago(l.created_at)}</td><td>${esc(nm[l.advertiser_id]||l.advertiser_id)}</td><td><span class="code">${esc(l.spark_code)}</span></td><td class="mono">${l.campaign_id||"-"}</td>
+  <td><span class="tag ${l.status=="done"?"t-ok":l.status=="error"?"t-bad":"t-warn"}">${l.status=="done"?"success":l.status}</span>${l.error?`<div class="mute" style="font-size:11.5px;margin-top:4px">${esc(l.error)}</div>`:""}</td></tr>`).join("")||'<tr><td colspan="5" class="empty">Nothing launched yet.</td></tr>'}</tbody></table></div>`;
+  if(r.some(l=>l.status=="queued"))S.poll=setTimeout(()=>page()=="history"&&VIEW.history().catch(()=>{}),3000)})};
+VIEW.appeals=async function(){
+  await swr(["/api/appeals"],r=>{S.fails=r.filter(a=>a.result!="ok").length;chrome();
+  $("#view").innerHTML=`<div class="tiles" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px"><div class="card tile"><span>Appeals sent</span><b>${r.length}</b></div><div class="card tile"><span>Accepted</span><b style="color:var(--ok)">${r.filter(a=>a.result=="ok").length}</b></div><div class="card tile"><span>Failed</span><b style="color:${S.fails?"var(--bad)":"inherit"}">${S.fails}</b></div></div>
+  <div class="card tw"><table><thead><tr><th>Time</th><th>Ad</th><th>Result</th></tr></thead><tbody>${
+  r.map(a=>`<tr><td class="mute">${ago(a.ts)}</td><td class="mono">${a.ad_id}</td><td><span class="tag ${a.result=="ok"?"t-ok":"t-bad"}">${a.result=="ok"?"appealed":"failed"}</span>${a.result=="ok"?"":`<span class="mute" style="font-size:11.5px;margin-left:8px">${esc(a.result)}</span>`}</td></tr>`).join("")||'<tr><td colspan="3" class="empty">No appeals yet. Rejected ads are checked every 5 minutes and appealed automatically (up to 3 times per ad).</td></tr>'}</tbody></table></div>`})};
+
+/* ---------- Settings ---------- */
+VIEW.settings=async function(){
+  const bcName=esc(S.bcs.find(b=>b.id==S.bc)?.name||"the selected BC");
+  $("#view").innerHTML=`<div class="grid2" style="align-items:start">
+  <div class="card pad"><h3>Add a Business Center</h3><p class="hint">Saved: ${S.bcs.map(b=>esc(b.name)).join(", ")||"none"}</p><div class="grid2">${F("Label (e.g. USA)",'<input id="bn">')}${F("BC ID",'<input id="bi">')}${F("Access token",'<input id="bt" type="password">',"wide")}</div>
+    <button class="btn p" id="addBc" style="margin-top:12px">Save BC</button></div>
+  <div class="card pad"><h3>Ad accounts in ${bcName}</h3><p class="hint">${S.accts.length} saved. Status is checked every 15 minutes.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" id="imp" ${S.bc?"":"disabled"}>Import from BC</button><button class="btn" id="chk" ${S.bc?"":"disabled"}>Check status now</button></div>
+    <h4>Or add by hand</h4><textarea id="ac" rows="4" placeholder="advertiser_id, name, identity_id&#10;7123456789, US-01, 7000000001"></textarea>
+    <button class="btn" id="addAc" style="margin-top:10px" ${S.bc?"":"disabled"}>Save accounts</button></div></div>
+  <div class="card tw" style="margin-top:14px"><table><thead><tr><th>Account</th><th>Status</th><th class="n">Balance</th><th></th></tr></thead><tbody>${S.accts.map(a=>`<tr><td>${esc(a.name)}<div class="sw mono">${a.advertiser_id}</div></td><td>${a.status=="active"?'<span class="tag t-ok">active</span>':stTag(a)}${a.status_note&&a.status!="active"?`<div class="sw">${esc(a.status_note)}</div>`:""}</td><td class="n">${a.balance!=null?money(a.balance):"-"}</td>
+  <td style="text-align:right"><button class="btn sm" data-tog="${a.advertiser_id}" data-to="${a.status=="active"?"suspended":"active"}">${a.status=="active"?"Mark suspended":"Mark active"}</button> <button class="btn sm" data-rmA="${a.advertiser_id}" style="color:var(--bad)">Remove</button></td></tr>`).join("")||'<tr><td colspan="4" class="empty">No accounts yet. Import them from the BC.</td></tr>'}</tbody></table></div>`;
+  $("#addBc").onclick=async()=>{try{await api("/api/bcs",{method:"POST",body:{name:$("#bn").value,bc_id:$("#bi").value,token:$("#bt").value}});toast("BC saved");await boot();VIEW.settings()}catch(e){toast(e.message,1)}};
+  $("#addAc").onclick=async()=>{try{await api("/api/accounts",{method:"POST",body:{bc_key:S.bc,lines:$("#ac").value.split("\n")}});toast("Accounts saved");await boot();VIEW.settings()}catch(e){toast(e.message,1)}};
+  $("#imp").onclick=async()=>{const b=$("#imp");b.disabled=true;b.textContent="Importing…";try{const r=await api("/api/accounts/import",{method:"POST",body:{bc_key:S.bc}});toast(`Imported ${r.imported} ad accounts`);setTimeout(async()=>{await boot();VIEW.settings()},1500)}catch(e){toast(e.message,1);b.disabled=false;b.textContent="Import from BC"}};
+  $("#chk").onclick=async()=>{await api("/api/sync",{method:"POST",body:{}});toast("Checking all accounts…");setTimeout(async()=>{await boot();VIEW.settings()},4000)};
+  $("#view").onclick=async e=>{const t=e.target.dataset.tog,r=e.target.dataset.rma;
+    if(t){await api("/api/accounts/"+t,{method:"PATCH",body:{status:e.target.dataset.to}});await boot();VIEW.settings()}
+    if(r&&confirm("Remove this account from Launchpad? Its spend and ROAS history stays.")){await api("/api/accounts/"+r,{method:"DELETE"});await boot();VIEW.settings()}}};
+boot(true).catch(e=>toast(e.message,1));
+
+</script></body></html>
