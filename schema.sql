@@ -39,3 +39,5 @@ CREATE TABLE IF NOT EXISTS appeal_log (ts INTEGER, ad_id TEXT, advertiser_id TEX
 CREATE INDEX IF NOT EXISTS appeal_ad ON appeal_log(ad_id);
 -- friendly names for Spark codes
 CREATE TABLE IF NOT EXISTS spark_names (spark_code TEXT PRIMARY KEY, name TEXT);
+CREATE TABLE IF NOT EXISTS cards (id TEXT PRIMARY KEY, name TEXT, mime TEXT, data TEXT, created_at INTEGER);
+CREATE TABLE IF NOT EXISTS card_uploads (card_id TEXT, advertiser_id TEXT, image_id TEXT, PRIMARY KEY (card_id, advertiser_id));

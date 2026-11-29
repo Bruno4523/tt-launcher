@@ -69,6 +69,46 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 
+/* ============ pop-up card library ============ */
+async function cardImageFor(env: Env, bcKey: string, adv: string, cardId: string): Promise<string> {
+  const hit = await env.DB.prepare("SELECT image_id FROM card_uploads WHERE card_id=? AND advertiser_id=?").bind(cardId, adv).first<any>();
+  if (hit?.image_id) return hit.image_id;
+  const card = await env.DB.prepare("SELECT name, mime, data FROM cards WHERE id=?").bind(cardId).first<any>();
+  if (!card) throw new Error("Card not found in library");
+  const bytes = Uint8Array.from(atob(card.data), (ch) => ch.charCodeAt(0));
+  const md5 = [...new Uint8Array(await crypto.subtle.digest("MD5", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const ext = card.mime === "image/png" ? "png" : "jpg";
+  const fd = new FormData();
+  fd.set("advertiser_id", adv); fd.set("upload_type", "UPLOAD_BY_FILE"); fd.set("image_signature", md5);
+  fd.set("file_name", `${card.name.replace(/[^\w-]/g, "_").slice(0, 40)}_${cardId.slice(0, 6)}.${ext}`);
+  fd.set("image_file", new Blob([bytes], { type: card.mime }), `card.${ext}`);
+  const r = await fetch(API + "/file/image/ad/upload/", { method: "POST", headers: { "Access-Token": await token(env, bcKey) }, body: fd }); // VERIFY upload response
+  const j: any = await r.json().catch(() => ({ code: -1, message: "bad response " + r.status }));
+  if (j.code !== 0) throw new Error("card upload: " + j.message);
+  const id = String(j.data?.image_id ?? j.data?.[0]?.image_id ?? "");
+  if (!id) throw new Error("card upload returned no image id");
+  await env.DB.prepare("INSERT OR REPLACE INTO card_uploads (card_id, advertiser_id, image_id) VALUES (?,?,?)").bind(cardId, adv, id).run();
+  return id;
+}
+app.get("/api/cards", async (c) => {
+  const rows = (await c.env.DB.prepare("SELECT id, name, mime, data, created_at FROM cards ORDER BY created_at DESC").all()).results as any[];
+  return c.json(rows.map((x) => ({ id: x.id, name: x.name, created_at: x.created_at, src: `data:${x.mime};base64,${x.data}` })));
+});
+app.post("/api/cards", async (c) => {
+  const b: any = await c.req.json();
+  const mime = String(b.mime || ""), data = String(b.data || "");
+  if (!["image/png", "image/jpeg"].includes(mime)) return c.json({ error: "Use a PNG or JPG image" }, 400);
+  if (!data || data.length > 3_000_000) return c.json({ error: "Image is empty or over about 2 MB" }, 400);
+  const id = rid();
+  await c.env.DB.prepare("INSERT INTO cards (id, name, mime, data, created_at) VALUES (?,?,?,?,?)").bind(id, String(b.name || "Card").slice(0, 60), mime, data, now()).run();
+  return c.json({ id });
+});
+app.delete("/api/cards/:id", async (c) => {
+  const id = c.req.param("id");
+  await c.env.DB.batch([c.env.DB.prepare("DELETE FROM cards WHERE id=?").bind(id), c.env.DB.prepare("DELETE FROM card_uploads WHERE card_id=?").bind(id)]);
+  return c.json({ ok: true });
+});
+
 /* ============ bootstrap: everything the UI needs in one request ============ */
 app.get("/api/bootstrap", async (c) => {
   const [bcs, accounts, presets] = await c.env.DB.batch([
@@ -201,6 +241,9 @@ async function launchOne(env: Env, m: any) {
     const sp = await resolveSpark(env, cfg.bc, adv, code);
     const identityId = acct?.identity_id || cfg.identity_id || sp.identityId;
 
+    let cardImg = cfg.card_image_id || "";
+    if (cfg.card_id) { step = "card"; cardImg = await cardImageFor(env, cfg.bc, adv, cfg.card_id); }
+
     step = "campaign";
     const cbo = cfg.mode === "CBO";
     const dyn = cfg.budget_mode === "BUDGET_MODE_DYNAMIC_DAILY_BUDGET";
@@ -234,7 +277,7 @@ async function launchOne(env: Env, m: any) {
         creative_list: [{ creative_info: { ad_format: "SINGLE_VIDEO", tiktok_item_id: sp.itemId, identity_type: cfg.identity_type || "AUTH_CODE", identity_id: identityId } }],
         call_to_action_list: [{ call_to_action: cfg.cta || "LEARN_MORE" }],
         landing_page_url_list: [{ landing_page_url: track }],
-        ...(cfg.card_image_id ? { end_card_id: cfg.card_image_id } : {}), // VERIFY: field for your pop-up card
+        ...(cardImg ? { end_card_id: cardImg } : {}), // VERIFY: field for your pop-up card
       });
       await env.DB.prepare("INSERT OR REPLACE INTO ads (ad_id,adgroup_id,campaign_id,advertiser_id,spark_code,item_id,status,created_at) VALUES (?,?,?,?,?,?,?,?)")
         .bind(String(ad.smart_plus_ad_id ?? ad.ad_id ?? ""), String(ag.adgroup_id), String(camp.campaign_id), adv, code, sp.itemId, "ACTIVE", now()).run();
