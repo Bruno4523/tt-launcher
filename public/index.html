@@ -120,9 +120,10 @@ tr.clk{cursor:pointer}.car{display:inline-block;width:14px;color:var(--mute);tra
 <script>
 const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 async function api(p,o={}){
-  if(!localStorage.key){localStorage.key=prompt("Enter your API key")||""}
-  const r=await fetch(p,{...o,headers:{"x-api-key":localStorage.key,"content-type":"application/json"},body:o.body?JSON.stringify(o.body):undefined});
-  if(r.status==401){localStorage.removeItem("key");throw new Error("Wrong API key. Reload and enter it again.")}
+  let k=localStorage.getItem("lp_key");
+  if(!k){k=(prompt("Enter your API key")||"").trim();if(k)localStorage.setItem("lp_key",k)}
+  const r=await fetch(p,{...o,headers:{"x-api-key":k||"","content-type":"application/json"},body:o.body?JSON.stringify(o.body):undefined});
+  if(r.status==401){localStorage.removeItem("lp_key");throw new Error("Wrong API key. Reload the page and enter it again.")}
   const j=await r.json();if(!r.ok)throw new Error(j.error||"Request failed");return j}
 
 const AGES=["AGE_13_17","AGE_18_24","AGE_25_34","AGE_35_44","AGE_45_54","AGE_55_100"];
