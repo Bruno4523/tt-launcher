@@ -100,6 +100,8 @@ tr.clk{cursor:pointer}.car{display:inline-block;width:14px;color:var(--mute);tra
 .dd div{padding:8px 12px;cursor:pointer;display:flex;justify-content:space-between}.dd div:hover{background:var(--accbg)}.dd small{color:var(--mute)}
 .arow.off{opacity:.45;cursor:not-allowed}
 .sw{font-size:11px;color:var(--mute);margin-top:2px}
+
+.dt{background:var(--card);border:1px solid var(--line);border-radius:8px;color:var(--text,#eee);padding:3px 8px;font-size:12px;color-scheme:dark}
 </style></head>
 <body>
 <aside class="side" id="side">
@@ -121,6 +123,7 @@ tr.clk{cursor:pointer}.car{display:inline-block;width:14px;color:var(--mute);tra
 const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const _ui=(h)=>{const o=document.createElement("div");o.style.cssText="position:fixed;inset:0;z-index:99999;background:#0b0714;display:flex;align-items:center;justify-content:center;font-family:Inter,system-ui,sans-serif";o.innerHTML=h;document.body.appendChild(o);return o};
 function ask(msg,def=""){return new Promise(res=>{const o=_ui(`<form style="background:#17102a;border:1px solid #3a2a63;border-radius:16px;padding:28px;width:min(420px,90vw);color:#eee"><div style="font-weight:600;margin-bottom:14px">${esc(msg)}</div><input id="_ai" value="${esc(def)}" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #3a2a63;background:#0b0714;color:#fff;font-size:14px"><div style="display:flex;gap:10px;margin-top:16px;justify-content:flex-end"><button type="button" id="_ac" style="padding:10px 16px;border-radius:10px;border:1px solid #3a2a63;background:none;color:#ccc;cursor:pointer">Cancel</button><button style="padding:10px 18px;border-radius:10px;border:0;background:#8b5cf6;color:#fff;font-weight:600;cursor:pointer">OK</button></div></form>`);const i=o.querySelector("#_ai");i.focus();o.querySelector("#_ac").onclick=()=>{o.remove();res(null)};o.querySelector("form").onsubmit=e=>{e.preventDefault();o.remove();res(i.value)}})}
+function yes(msg){return new Promise(res=>{const o=_ui(`<form style="background:#17102a;border:1px solid #3a2a63;border-radius:16px;padding:28px;width:min(400px,90vw);color:#eee"><div style="font-weight:600;margin-bottom:18px">${esc(msg)}</div><div style="display:flex;gap:10px;justify-content:flex-end"><button type="button" id="_n" style="padding:10px 16px;border-radius:10px;border:1px solid #3a2a63;background:none;color:#ccc;cursor:pointer">Cancel</button><button style="padding:10px 18px;border-radius:10px;border:0;background:#8b5cf6;color:#fff;font-weight:600;cursor:pointer">Confirm</button></div></form>`);o.querySelector("#_n").onclick=()=>{o.remove();res(false)};o.querySelector("form").onsubmit=e=>{e.preventDefault();o.remove();res(true)}})}
 let _kp=null;
 function needKey(err){if(_kp)return _kp;_kp=new Promise(res=>{const o=_ui(`<form style="background:#17102a;border:1px solid #3a2a63;border-radius:16px;padding:32px;width:min(400px,90vw);color:#eee;text-align:center"><div style="font-size:22px;font-weight:700;margin-bottom:6px">Launchpad</div><div style="color:#9a8cc0;font-size:13px;margin-bottom:18px">Enter your API key to continue</div>${err?`<div style="color:#f87171;font-size:13px;margin-bottom:10px">${esc(err)}</div>`:""}<input id="_ki" type="password" autocomplete="current-password" placeholder="API key" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #3a2a63;background:#0b0714;color:#fff;font-size:14px"><button style="width:100%;margin-top:14px;padding:12px;border-radius:10px;border:0;background:#8b5cf6;color:#fff;font-weight:600;cursor:pointer">Sign in</button></form>`);const i=o.querySelector("#_ki");i.focus();o.querySelector("form").onsubmit=e=>{e.preventDefault();const k=i.value.trim();if(!k)return;localStorage.setItem("lp_key",k);o.remove();_kp=null;res(k)}});return _kp}
 async function api(p,o={},retry=true){
@@ -131,7 +134,7 @@ async function api(p,o={},retry=true){
 
 const AGES=["AGE_13_17","AGE_18_24","AGE_25_34","AGE_35_44","AGE_45_54","AGE_55_100"];
 const DEF={name:"",mode:"CBO",budget_mode:"BUDGET_MODE_DAY",budget:50,bid:"",locations:[],age_groups:["AGE_25_34","AGE_35_44","AGE_45_54"],gender:"GENDER_UNLIMITED",adGroupCount:2,runDays:365,landing_url:"",clickid_param:"sub1",cta:"LEARN_MORE",card_image_id:"",identity_type:"AUTH_CODE",identity_id:"",pixel_id:"",optimization_event:"SHOPPING",objective:"WEB_CONVERSIONS"};
-const S={bc:localStorage.bc||"",bcs:[],all:[],accts:[],presets:[],countries:[],form:null,presetId:null,sel:new Set(),codes:"",q:"",onlySel:false,by:"creative",range:7,srange:0,sort:"spend",sfilter:"all",open:new Set(),running:0,fails:0,note:""};
+const S={bc:localStorage.bc||"",bcs:[],all:[],accts:[],presets:[],countries:[],form:null,presetId:null,sel:new Set(),codes:"",q:"",onlySel:false,by:"creative",range:7,srange:0,cust:{range:{f:new Date(Date.now()-6*864e5).toISOString().slice(0,10),t:new Date().toISOString().slice(0,10)},srange:{f:new Date(Date.now()-6*864e5).toISOString().slice(0,10),t:new Date().toISOString().slice(0,10)}},sort:"spend",sfilter:"all",open:new Set(),running:0,fails:0,note:""};
 const IC={home:'<path d="M3 11l9-8 9 8v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/>',launch:'<path d="M12 3l5 6h-3.5v8h-3V9H7z"/><path d="M5 21h14"/>',presets:'<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',campaigns:'<rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/>',sparks:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/>',accounts:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.5 3.2-5.5 6.5-5.5s5.9 2 6.5 5.5"/><path d="M16 5a3.5 3.5 0 010 6.5M18 14.5c2 .6 3.2 2.4 3.5 5"/>',roas:'<path d="M4 20V11M10 20V4M16 20v-6M22 20H2"/>',tracker:'<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',history:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',appeals:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'};
 const NAV=[["Overview",[["home","Home","Your numbers at a glance"]]],
  ["Ads",[["launch","Launch","Launch Spark ads across accounts"],["sparks","Sparks","Lifetime ROAS per Spark, across every account it ran on"],["campaigns","Campaigns","Every campaign, with its ad groups"],["presets","Presets","Saved launch setups"]]],
@@ -167,13 +170,15 @@ async function boot(first){
   if(first&&C["/api/bootstrap"]){await loadBoot(C["/api/bootstrap"],C["/api/countries"]||[]);go()}
   const [b,c]=await Promise.all([get("/api/bootstrap"),get("/api/countries")]);await loadBoot(b,c);chrome();if(!first||!C.__went){C.__went=1;go()}else if(page()=="launch"||page()=="settings"||page()=="presets")go()}
 function chrome(){
-  const p=page();
+  const p0=page(),p=p0=="editpreset"?"presets":p0;
   $("#nav").innerHTML=NAV.map(([g,items])=>`<div class="grp">${g}</div>`+items.map(([k,l])=>`<a href="#/${k}" class="${p==k?"on":""}"><svg viewBox="0 0 24 24">${IC[k]}</svg>${l}${k=="appeals"&&S.fails?`<span class="cnt">${S.fails}</span>`:""}${k=="accounts"&&S.bad?`<span class="cnt">${S.bad}</span>`:""}</a>`).join("")).join("");
   $("#title").textContent=PAGES[p]?.t||"Home";$("#sub").textContent=PAGES[p]?.s||"";
   $("#jt").textContent=S.running+" jobs running";$("#jd").className="dot"+(S.running?" on":"");
   $("#side").classList.remove("open")}
 function go(){clearTimeout(S.poll);chrome();const f=VIEW[page()]||VIEW.home;f().catch(e=>toast(e.message,1))}
 window.addEventListener("hashchange",go);
+document.addEventListener("click",e=>{const c=e.target.closest("[data-cust]");if(c){S[c.dataset.cust]="c";go()}});
+document.addEventListener("change",e=>{const d=e.target.closest("[data-cd]");if(!d||!d.value)return;const o=S.cust[d.dataset.cd];o[d.dataset.w]=d.value;if(o.f>o.t)[o.f,o.t]=[o.t,o.f];go()});
 $("#bcSel").onchange=e=>{S.bc=localStorage.bc=e.target.value;S.sel.clear();S.accts=S.all.filter(inBC);go()};
 $("#burger").onclick=()=>$("#side").classList.toggle("open");
 $("#newL").onclick=()=>{location.hash="#/launch"};
@@ -182,7 +187,8 @@ $("#newL").onclick=()=>{location.hash="#/launch"};
 const F=(label,html,cls="")=>`<label class="f ${cls}"><span>${label}</span>${html}</label>`;
 const inp=(k,t="text",ph="")=>`<input data-k="${k}" type="${t}" placeholder="${ph}">`;
 const selc=(k,o)=>`<select data-k="${k}">${o.map(x=>Array.isArray(x)?`<option value="${x[0]}">${x[1]}</option>`:`<option>${x}</option>`).join("")}</select>`;
-const rangeChips=(key="range",opts=[[1,"Today"],[7,"7 days"],[30,"30 days"]])=>`<div class="chips">${opts.map(([d,l])=>`<span class="chip ${S[key]==d?"on":""}" data-range="${d}" data-rk="${key}">${l}</span>`).join("")}</div>`;
+const rq=k=>S[k]=="c"?`from=${S.cust[k].f}&to=${S.cust[k].t}`:`from=${fromDate(S[k])}`;
+const rangeChips=(key="range",opts=[[1,"Today"],[7,"7 days"],[30,"30 days"]])=>{const c=S.cust[key];return`<div class="chips">${opts.map(([d,l])=>`<span class="chip ${S[key]==d?"on":""}" data-range="${d}" data-rk="${key}">${l}</span>`).join("")}<span class="chip ${S[key]=="c"?"on":""}" data-cust="${key}">Custom</span>${S[key]=="c"?`<input type="date" class="dt" data-cd="${key}" data-w="f" value="${c.f}"><span class="mute" style="font-size:12px">to</span><input type="date" class="dt" data-cd="${key}" data-w="t" value="${c.t}">`:""}</div>`};
 const sortChips=()=>`<div class="chips">${[["spend","Spend"],["roas","ROAS"],["profit","Profit"]].map(([k,l])=>`<span class="chip ${S.sort==k?"on":""}" data-sort="${k}">Sort: ${l}</span>`).join("")}</div>`;
 const sorter=rows=>rows.map(r=>({...r,profit:r.revenue-r.spend})).sort((a,b)=>(b[S.sort]||0)-(a[S.sort]||0));
 const sig=r=>r.spend<20?["Testing","t-warn"]:r.roas>=1.5?["Scale","t-ok"]:r.roas>=1?["Hold","t-acc"]:["Cut","t-bad"];
@@ -243,12 +249,12 @@ VIEW.sparks=async function(){
       const r=e.target.closest("[data-range]"),s=e.target.closest("[data-sort]");
       if(r){S.srange=+r.dataset.range;VIEW.sparks();return}if(s){S.sort=s.dataset.sort;draw(raw);return}
       const t=e.target.closest("[data-sp]");if(t){const k=t.dataset.sp;S.open.has(k)?S.open.delete(k):S.open.add(k);draw(raw)}}};
-  await swr([`/api/sparks?from=${fromDate(S.srange)}`],draw)};
+  await swr([`/api/sparks?${rq("srange")}`],draw)};
 
 /* ---------- Home ---------- */
 VIEW.home=async function(){
-  const from=fromDate(S.range);
-  await swr([`/api/overview?from=${from}`,`/api/sparks?from=${from}`,"/api/launches","/api/appeals"],(ov,spk,la,ap)=>{
+  const from=rq("range");
+  await swr([`/api/overview?${from}`,`/api/sparks?${from}`,"/api/launches","/api/appeals"],(ov,spk,la,ap)=>{
   S.fails=ap.filter(a=>a.result!="ok").length;chrome();const cr=inBCsparks(spk);
   const sp=ov.daily.reduce((a,d)=>a+d.spend,0),rv=ov.daily.reduce((a,d)=>a+d.revenue,0),ro=sp?rv/sp:0,need=cr.filter(s=>s.state=="needs_relaunch");
   const top=[...cr].sort((a,b)=>(b.roas||0)-(a.roas||0)).filter(s=>s.spend>0).slice(0,5),bad=cr.filter(r=>r.spend>=20&&r.roas<1).sort((a,b)=>b.spend-a.spend).slice(0,4);
@@ -282,12 +288,8 @@ function drawCountries(){const el=$("#cc");if(!el)return;const L=S.form.location
 function ddOpen(q){const dd=$("#dd"),L=S.form.locations||[];q=q.toLowerCase();
   const m=S.countries.filter(c=>!L.includes(c.id)&&(c.name.toLowerCase().includes(q)||c.code.toLowerCase()==q)).slice(0,30);
   dd.innerHTML=m.map(c=>`<div data-add="${c.id}">${esc(c.name)}<small>${c.code}</small></div>`).join("")||(/^\d+$/.test(q)?`<div data-add="${q}">Add location ID ${q}</div>`:'<div class="mute">No match</div>');dd.style.display="block"}
-VIEW.launch=async function(){
-  S.form=S.form||{...DEF};if(!Array.isArray(S.form.locations))S.form.locations=String(S.form.locations||"").split(",").map(s=>s.trim()).filter(Boolean);
-  const none=!S.accts.length;
-  $("#view").innerHTML=`${S.note?`<div class="banner info"><div class="g"><b>${esc(S.note)}</b><span>Check the accounts and codes below, then launch.</span></div><button class="btn sm" id="noteX">Dismiss</button></div>`:""}<div class="split">
-  <div class="card pad"><h3>Preset and settings</h3><p class="hint">Everything is editable before launch</p>
-    <select id="pre"><option value="">Start from scratch</option>${S.presets.map(p=>`<option value="${p.id}" ${p.id==S.presetId?"selected":""}>${esc(p.name)}</option>`).join("")}</select>
+function settingsCard(P){return`  <div class="card pad"><h3>Preset settings</h3><p class="hint">Edit a preset, or start a new one, then save it</p>
+    <select id="pre"><option value="">New preset (blank)</option>${P.map(p=>`<option value="${p.id}" ${p.id==S.presetId?"selected":""}>${esc(p.name)}</option>`).join("")}</select>
     <div class="grid2" style="margin-top:12px">
     ${F("Campaign name",inp("name"),"wide")}${F("Budget type",selc("mode",["CBO","ABO"]))}${F("Budget mode",selc("budget_mode",[["BUDGET_MODE_DAY","Daily"],["BUDGET_MODE_DYNAMIC_DAILY_BUDGET","Dynamic daily"]]))}${F("Budget ($)",inp("budget","number"))}
     ${F("Bid (optional)",inp("bid","number"))}${F("Ad groups per campaign",inp("adGroupCount","number"))}${F("Run length (days)",inp("runDays","number"))}
@@ -298,7 +300,24 @@ VIEW.launch=async function(){
     ${F("Click ID parameter",inp("clickid_param"))}${F("Call to action",inp("cta"))}
     ${F("Pop-up card image ID",inp("card_image_id"))}${F("Identity type",selc("identity_type",["AUTH_CODE","BC_AUTH_TT","TT_USER"]))}
     ${F("Identity ID",inp("identity_id"))}${F("Pixel ID",inp("pixel_id"))}${F("Optimization event",inp("optimization_event"),"wide")}</div>
-    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn" id="saveP" ${S.presetId?"":"disabled"}>Update preset</button><button class="btn" id="saveNew">Save as new</button></div></div>
+    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn" id="saveP" ${S.presetId?"":"disabled"}>Update preset</button><button class="btn" id="saveNew">Save as new</button></div></div>`}
+function presetCard(P){const c=S.form||{},L=(Array.isArray(c.locations)?c.locations:String(c.locations||"").split(",")).filter(Boolean);
+  return`<div class="card pad"><h3>Preset</h3><p class="hint">Pick the setup to launch with</p>
+  <select id="pre">${P.map(p=>`<option value="${p.id}" ${p.id==S.presetId?"selected":""}>${esc(p.name)}</option>`).join("")}</select>
+  <div class="chips" style="margin-top:12px"><span class="tag t-acc">${esc(c.mode||"")}</span><span class="tag t-acc">$${esc(c.budget||0)}${c.budget_mode=="BUDGET_MODE_DYNAMIC_DAILY_BUDGET"?" dynamic":"/day"}</span><span class="tag t-acc">${esc(c.adGroupCount||1)} ad groups</span>${L.slice(0,4).map(id=>`<span class="tag t-acc">${esc(cname(id))}</span>`).join("")}${L.length>4?`<span class="tag t-acc">+${L.length-4}</span>`:""}</div>
+  <p class="mute" style="font-size:12px;word-break:break-all;margin-top:10px">${esc(c.landing_url||"No lander set")}</p>
+  <a class="btn sm" href="#/editpreset" style="display:inline-block;margin-top:6px">Edit preset</a></div>`}
+const $$=s=>$(s)||{};
+async function launchPage(mode){
+  const P=S.presets.filter(p=>p.name!="Last launch");
+  if(mode=="launch"){
+    if(!P.length){$("#view").innerHTML=`<div class="card pad" style="max-width:520px;margin:40px auto;text-align:center"><h3>Create a preset first</h3><p class="hint">Launching works from presets, so each launch is just: pick a preset, add Spark codes, choose accounts.</p><a class="btn p" href="#/editpreset" id="np">Create your first preset</a></div>`;$("#np").onclick=()=>{S.presetId=null;S.form={...DEF}};return}
+    if(!S.presetId||!P.find(p=>p.id==S.presetId)){const p0=P[0];S.presetId=p0.id;S.form={...DEF,...JSON.parse(p0.config)}}
+  }
+  S.form=S.form||{...DEF};if(!Array.isArray(S.form.locations))S.form.locations=String(S.form.locations||"").split(",").map(s=>s.trim()).filter(Boolean);
+  const none=!S.accts.length;
+  $("#view").innerHTML=mode=="edit"?`<div class="bar-row"><a class="btn" href="#/presets">← Presets</a><span class="sp"></span></div><div style="max-width:880px">${settingsCard(P)}</div>`:`${S.note?`<div class="banner info"><div class="g"><b>${esc(S.note)}</b><span>Check the accounts and codes below, then launch.</span></div><button class="btn sm" id="noteX">Dismiss</button></div>`:""}<div class="split">
+${mode=="edit"?"":presetCard(P)}
   <div class="card pad"><h3>Spark codes <span class="mute" id="sc"></span></h3>
     <textarea id="codes" rows="5" placeholder="One Spark code per line. Optional name after a bar: code | My name. Line 1 goes to the first selected account, line 2 to the second.">${esc(S.codes)}</textarea>
     <h4>Accounts <span id="selN" class="mute" style="text-transform:none;letter-spacing:0"></span></h4>
@@ -308,8 +327,8 @@ VIEW.launch=async function(){
     ${none?`<div class="empty">No accounts in this BC yet.<br><a class="btn p sm" href="#/settings" style="display:inline-block;margin-top:8px">Import from the BC</a></div>`:""}
     <div style="margin-top:14px"><div id="sum" class="mute" style="margin-bottom:8px;font-size:12px"></div><button class="btn p cta" id="go">Launch</button></div></div>
   <div class="stack"><div class="card pad"><h3>Notifications</h3><p class="hint">Appeals and failures</p><div id="notes"><div class="skel" style="height:90px"></div></div></div></div></div>`;
-  fill();drawAccts();upd();drawCountries();
-  Promise.all([get("/api/appeals"),get("/api/launches")]).then(([ap,la])=>{const el=$("#notes");if(!el)return;
+  fill();if(mode=="edit")drawCountries();else{drawAccts();upd()}
+  if(mode=="launch")Promise.all([get("/api/appeals"),get("/api/launches")]).then(([ap,la])=>{const el=$("#notes");if(!el)return;
     const notes=[...ap.slice(0,5).map(a=>({ts:a.ts,t:a.result=="ok"?"APPEALED":"APPEAL FAILED",c:a.result=="ok"?"t-ok":"t-bad",m:"Ad "+a.ad_id})),
       ...la.filter(l=>l.status=="error").slice(0,3).map(l=>({ts:l.created_at,t:"LAUNCH FAILED",c:"t-bad",m:l.advertiser_id+": "+(l.error||"error")}))].sort((a,b)=>b.ts-a.ts).slice(0,6);
     el.innerHTML=notes.map(n=>`<div class="note"><div class="r"><span class="tag ${n.c}">${n.t}</span><span class="m">${ago(n.ts)}</span></div><span class="m">${esc(n.m)}</span></div>`).join("")||'<div class="empty">Nothing yet.</div>'}).catch(()=>{});
@@ -324,16 +343,17 @@ VIEW.launch=async function(){
     const add=e.target.closest("[data-add]");if(add){const L=S.form.locations;if(!L.includes(add.dataset.add))L.push(add.dataset.add);$("#ccq").value="";$("#dd").style.display="none";drawCountries();return}
     const rm=e.target.closest("[data-rm]");if(rm){S.form.locations=S.form.locations.filter(x=>x!=rm.dataset.rm);drawCountries();return}
     if(!e.target.closest("#cc")&&$("#dd"))$("#dd").style.display="none";
-    if(e.target.id=="noteX"){S.note="";VIEW.launch();return}
+    if(e.target.id=="noteX"){S.note="";launchPage(mode);return}
     const r=e.target.closest(".arow");
     if(r&&!r.classList.contains("off")){const id=r.dataset.id;S.sel.has(id)?S.sel.delete(id):S.sel.add(id);drawAccts();upd();return}
     const f=e.target.closest("[data-f]");if(f){S.onlySel=f.dataset.f=="sel";document.querySelectorAll("[data-f]").forEach(x=>x.classList.toggle("on",x==f));drawAccts()}};
-  $("#allB").onclick=()=>{S.accts.filter(a=>a.status=="active").forEach(a=>S.sel.add(a.advertiser_id));drawAccts();upd()};
-  $("#clrB").onclick=()=>{S.sel.clear();drawAccts();upd()};
-  $("#pre").onchange=e=>{const p=S.presets.find(x=>x.id==e.target.value);S.presetId=p?.id||null;S.form={...DEF,...(p?JSON.parse(p.config):{})};VIEW.launch()};
-  $("#saveP").onclick=async()=>{const p=S.presets.find(x=>x.id==S.presetId);await api("/api/presets",{method:"POST",body:{id:p.id,name:p.name,config:S.form}});toast("Preset updated");boot()};
-  $("#saveNew").onclick=async()=>{const name=await ask("Name for the new preset");if(!name)return;const r=await api("/api/presets",{method:"POST",body:{name,config:S.form}});S.presetId=r.id;toast("Preset saved");await boot();VIEW.launch()};
-  $("#go").onclick=startLaunch};
+  $$("#allB").onclick=()=>{S.accts.filter(a=>a.status=="active").forEach(a=>S.sel.add(a.advertiser_id));drawAccts();upd()};
+  $$("#clrB").onclick=()=>{S.sel.clear();drawAccts();upd()};
+  $$("#pre").onchange=e=>{const p=S.presets.find(x=>x.id==e.target.value);S.presetId=p?.id||null;S.form={...DEF,...(p?JSON.parse(p.config):{})};launchPage(mode)};
+  $$("#saveP").onclick=async()=>{const p=S.presets.find(x=>x.id==S.presetId);await api("/api/presets",{method:"POST",body:{id:p.id,name:p.name,config:S.form}});toast("Preset updated");await boot()};
+  $$("#saveNew").onclick=async()=>{const name=await ask("Name for the new preset");if(!name)return;const r=await api("/api/presets",{method:"POST",body:{name,config:S.form}});S.presetId=r.id;toast("Preset saved");await boot();launchPage(mode)};
+  $$("#go").onclick=startLaunch}
+VIEW.launch=()=>launchPage("launch");VIEW.editpreset=()=>launchPage("edit");
 function fill(){document.querySelectorAll("[data-k]").forEach(el=>el.value=S.form[el.dataset.k]??"");
   document.querySelectorAll("[data-agechip]").forEach(el=>{const on=(S.form.age_groups||[]).includes(el.dataset.agechip);el.querySelector("input").checked=on;el.classList.toggle("on",on)})}
 function drawAccts(){const codes=codesArr(),ch=chosen(),idx=new Map(ch.map((a,i)=>[a.advertiser_id,i])),q=S.q.toLowerCase();
@@ -345,7 +365,7 @@ function upd(){const n=chosen().length,c=codesArr().length,g=+S.form.adGroupCoun
   $("#sum").innerHTML=`${n} campaigns, ${n*g} ad groups, ${n*g} ads`+(c<n?` · <span style="color:var(--bad)">add ${n-c} more codes</span>`:c>n?` · <span style="color:var(--warn)">${c-n} codes unused</span>`:"");
   const b=$("#go");b.disabled=!n||c<n||!S.form.landing_url||!(S.form.locations||[]).length;b.textContent=n?`Launch ${n} campaign${n>1?"s":""}`:"Select accounts to launch"}
 async function startLaunch(){
-  const accounts=chosen().map(a=>a.advertiser_id);if(!confirm(`Launch ${accounts.length} campaigns?`))return;const since=Date.now()-5000;
+  const accounts=chosen().map(a=>a.advertiser_id);if(!await yes(`Launch ${accounts.length} campaigns?`))return;const since=Date.now()-5000;
   try{const pid=S.presetId||(await api("/api/presets",{method:"POST",body:{name:"Last launch",config:S.form}})).id;
     await api("/api/launch",{method:"POST",body:{presetId:pid,bc:S.bc,accounts,sparkCodes:codesArr().slice(0,accounts.length),overrides:{...S.form,locations:S.form.locations}}});
     const nms=codeLines().slice(0,accounts.length).filter(x=>x[1]);await Promise.all(nms.map(([c,n])=>api("/api/spark-name",{method:"POST",body:{spark_code:c,name:n}})));Object.keys(C).filter(k=>k.startsWith("/api/sparks")).forEach(k=>delete C[k]);S.running=accounts.length;S.note="";chrome();runModal(since,accounts)}catch(e){toast(e.message,1)}}
@@ -360,21 +380,23 @@ function runModal(since,accts){const m=$("#modal");m.classList.add("show");const
 
 /* ---------- Presets ---------- */
 VIEW.presets=async function(){
-  $("#view").innerHTML=`<div class="bar-row"><span class="mute">Pick a preset in Launch, tweak it, then save it as new to make a variation.</span><span class="sp"></span><a class="btn p" href="#/launch">New preset</a></div>
+  $("#view").innerHTML=`<div class="bar-row"><span class="mute">Presets hold your launch settings. Launch just picks one.</span><span class="sp"></span><a class="btn p" href="#/editpreset" id="npb">New preset</a></div>
   <div class="pgrid">${S.presets.filter(p=>p.name!="Last launch").map(p=>{const c=JSON.parse(p.config),L=(Array.isArray(c.locations)?c.locations:String(c.locations||"").split(",")).filter(Boolean);return`<div class="card pc"><b>${esc(p.name)}</b>
   <div class="meta"><span class="tag t-acc">${c.mode}</span><span class="tag t-acc">$${c.budget}${c.budget_mode=="BUDGET_MODE_DYNAMIC_DAILY_BUDGET"?" dynamic":"/day"}</span><span class="tag t-acc">${c.adGroupCount} ad groups</span>${L.slice(0,3).map(id=>`<span class="tag t-acc">${esc(cname(id))}</span>`).join("")}${L.length>3?`<span class="tag t-acc">+${L.length-3}</span>`:""}</div>
   <span class="mute" style="font-size:12px;word-break:break-all">Card ${esc(c.card_image_id||"none")} · ${esc(c.landing_url||"no lander")}</span>
-  <div class="act"><button class="btn p" data-use="${p.id}">Use</button><button class="btn" data-dup="${p.id}">Duplicate</button><button class="btn" data-del="${p.id}" style="margin-left:auto;color:var(--bad)">Delete</button></div></div>`}).join("")||'<div class="card empty" style="grid-column:1/-1">No presets yet. Build a setup in Launch and choose Save as new.</div>'}</div>`;
-  $("#view").onclick=async e=>{const u=e.target.dataset.use,d=e.target.dataset.dup,x=e.target.dataset.del;
+  <div class="act"><button class="btn p" data-use="${p.id}">Use</button><button class="btn" data-edit="${p.id}">Edit</button><button class="btn" data-dup="${p.id}">Duplicate</button><button class="btn" data-del="${p.id}" style="margin-left:auto;color:var(--bad)">Delete</button></div></div>`}).join("")||'<div class="card empty" style="grid-column:1/-1">No presets yet. Create one with New preset.</div>'}</div>`;
+  $("#npb").onclick=()=>{S.presetId=null;S.form={...DEF}};
+  $("#view").onclick=async e=>{const u=e.target.dataset.use,d=e.target.dataset.dup,x=e.target.dataset.del,ed=e.target.dataset.edit;
+    if(ed){S.presetId=ed;S.form={...DEF,...JSON.parse(S.presets.find(p=>p.id==ed).config)};location.hash="#/editpreset"}
     if(u){S.presetId=u;S.form={...DEF,...JSON.parse(S.presets.find(p=>p.id==u).config)};location.hash="#/launch"}
-    if(x){const p=S.presets.find(p=>p.id==x);if(!confirm(`Delete preset "${p.name}"? This cannot be undone.`))return;await api("/api/presets/"+x,{method:"DELETE"});if(S.presetId==x)S.presetId=null;toast("Preset deleted");await boot();VIEW.presets()}
+    if(x){const p=S.presets.find(p=>p.id==x);if(!await yes(`Delete preset "${p.name}"? This cannot be undone.`))return;await api("/api/presets/"+x,{method:"DELETE"});if(S.presetId==x)S.presetId=null;toast("Preset deleted");await boot();VIEW.presets()}
     if(d){const name=await ask("Name for the copy");if(!name)return;const r=await api(`/api/presets/${d}/duplicate`,{method:"POST",body:{name,overrides:{}}});
-      S.presetId=r.id;S.form={...DEF,...r.config};toast("Copy created. Edit it and choose Update preset.");await boot();location.hash="#/launch"}}};
+      S.presetId=r.id;S.form={...DEF,...r.config};toast("Copy created. Edit it and choose Update preset.");await boot();location.hash="#/editpreset"}}};
 
 /* ---------- Campaigns (with ad groups) / Accounts ---------- */
 VIEW.campaigns=async function(){
-  const from=fromDate(S.range);
-  await swr([`/api/campaigns?from=${from}`],raw=>{
+  const from=rq("range");
+  await swr([`/api/campaigns?${from}`],raw=>{
   const nm=nameOf(),rows=raw.filter(c=>{const x=S.all.find(z=>z.advertiser_id==c.advertiser_id);return !x||inBC(x)});
   const draw=()=>{const list=sorter(rows);
     $("#view").innerHTML=`<div class="bar-row">${rangeChips()}${sortChips()}</div><div class="card tw"><table>${THEAD("Campaign",'<th>Account · Spark</th>')}<tbody>${list.map(c=>{const open=S.open.has("c"+c.campaign_id);
@@ -383,16 +405,16 @@ VIEW.campaigns=async function(){
     $("#view").onclick=e=>{const t=e.target.closest("[data-c]");if(t){const k="c"+t.dataset.c;S.open.has(k)?S.open.delete(k):S.open.add(k);draw();return}
       const r=e.target.closest("[data-range]"),s=e.target.closest("[data-sort]");if(r){S.range=+r.dataset.range;VIEW.campaigns()}if(s){S.sort=s.dataset.sort;draw()}}};draw()})};
 VIEW.accounts=async function(){
-  const from=fromDate(S.range);
-  await swr([`/api/roas?by=ad_account&from=${from}`,"/api/launches"],(rows,la)=>{
+  const from=rq("range");
+  await swr([`/api/roas?by=ad_account&${from}`,"/api/launches"],(rows,la)=>{
   const byId=Object.fromEntries(rows.map(r=>[r.key,r])),cnt={};la.forEach(l=>cnt[l.advertiser_id]=(cnt[l.advertiser_id]||0)+1);
   const list=S.accts.map(a=>({key:a.advertiser_id,spend:0,revenue:0,roas:0,...(byId[a.advertiser_id]||{}),acc:a}));
   $("#view").innerHTML=`<div class="bar-row">${rangeChips()}${sortChips()}</div>`+statTable(sorter(list),"Account",r=>`${esc(r.acc.name)} ${stTag(r.acc)}<div class="sw mono">${r.key}${r.acc.balance!=null?` · balance ${money(r.acc.balance)}`:""}</div>`,{h:"Launches",f:r=>cnt[r.key]||0});bindFilters(()=>VIEW.accounts())})};
 
 /* ---------- ROAS ---------- */
 VIEW.roas=async function(){
-  const from=fromDate(S.range),by=S.by;
-  await swr([`/api/roas?by=${by}&from=${from}`,`/api/overview?from=${from}`],(rows,ov)=>{
+  const from=rq("range"),by=S.by;
+  await swr([`/api/roas?by=${by}&${from}`,`/api/overview?${from}`],(rows,ov)=>{
   const sp=ov.daily.reduce((a,d)=>a+d.spend,0),rv=ov.daily.reduce((a,d)=>a+d.revenue,0),ro=sp?rv/sp:0;
   const G=[["creative","Spark"],["ad_account","Ad account"],["campaign","Campaign"],["adgroup","Ad group"]],nm=nameOf();
   $("#view").innerHTML=`<div class="bar-row">${rangeChips()}</div>
@@ -405,8 +427,8 @@ VIEW.roas=async function(){
 
 /* ---------- Tracker ---------- */
 VIEW.tracker=async function(){
-  const from=fromDate(S.range);
-  await swr([`/api/overview?from=${from}`,"/api/events"],(ov,ev)=>{
+  const from=rq("range");
+  await swr([`/api/overview?${from}`,"/api/events"],(ov,ev)=>{
   const origin=location.protocol=="file:"?"https://your-worker.workers.dev":location.origin,pb=`${origin}/postback?clickid={sub1}&payout={payout}`,nm=nameOf();
   $("#view").innerHTML=`<div class="bar-row">${rangeChips()}</div>
   <div class="tiles"><div class="card tile"><span>Clicks</span><b>${ov.clicks}</b></div><div class="card tile"><span>Conversions</span><b>${ov.conversions}</b></div><div class="card tile"><span>Conv. rate</span><b>${ov.clicks?(ov.conversions/ov.clicks*100).toFixed(1):"0.0"}%</b></div><div class="card tile"><span>Revenue</span><b>${money(ov.daily.reduce((a,d)=>a+d.revenue,0))}</b></div></div>
@@ -448,7 +470,7 @@ VIEW.settings=async function(){
   $("#chk").onclick=async()=>{await api("/api/sync",{method:"POST",body:{}});toast("Checking all accounts…");setTimeout(async()=>{await boot();VIEW.settings()},4000)};
   $("#view").onclick=async e=>{const t=e.target.dataset.tog,r=e.target.dataset.rma;
     if(t){await api("/api/accounts/"+t,{method:"PATCH",body:{status:e.target.dataset.to}});await boot();VIEW.settings()}
-    if(r&&confirm("Remove this account from Launchpad? Its spend and ROAS history stays.")){await api("/api/accounts/"+r,{method:"DELETE"});await boot();VIEW.settings()}}};
+    if(r&&await yes("Remove this account from Launchpad? Its spend and ROAS history stays.")){await api("/api/accounts/"+r,{method:"DELETE"});await boot();VIEW.settings()}}};
 boot(true).catch(e=>toast(e.message,1));
 
 </script></body></html>

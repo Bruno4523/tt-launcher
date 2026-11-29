@@ -11,6 +11,7 @@ const now = () => Date.now();
 const rid = () => String(Date.now()) + String(Math.floor(Math.random() * 1000)).padStart(3, "0"); // 64-bit-safe request_id
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const utc = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+const upTo = (d?: string) => (d ? msOf(d) + 864e5 : 9e15);
 const msOf = (d?: string) => { const t = Date.parse((d || "1970-01-01") + "T00:00:00Z"); return isNaN(t) ? 0 : t; };
 async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<void>) {
   let i = 0;
@@ -265,13 +266,13 @@ app.get("/postback", async (c) => {
 
 /* ============ reporting ============ */
 type Agg = { spend: number; revenue: number; clicks: number; conversions: number };
-async function aggregate(env: Env, col: string, from: string): Promise<Map<string, Agg>> {
-  const ms = msOf(from), out = new Map<string, Agg>();
+async function aggregate(env: Env, col: string, from: string, to = ""): Promise<Map<string, Agg>> {
+  const ms = msOf(from), ms2 = upTo(to), td = to || "9999-12-31", out = new Map<string, Agg>();
   const get = (k: string) => { if (!out.has(k)) out.set(k, { spend: 0, revenue: 0, clicks: 0, conversions: 0 }); return out.get(k)!; };
   const [sp, rv, ck] = await env.DB.batch([
-    env.DB.prepare(`SELECT ${col} k, SUM(spend) v FROM spend WHERE day>=? AND ${col} IS NOT NULL GROUP BY ${col}`).bind(from || "1970-01-01"),
-    env.DB.prepare(`SELECT k.${col} k, SUM(v.payout) r, COUNT(*) n FROM conversions v JOIN clicks k ON k.click_id=v.click_id WHERE v.ts>=? AND k.${col} IS NOT NULL GROUP BY k.${col}`).bind(ms),
-    env.DB.prepare(`SELECT ${col} k, COUNT(*) n FROM clicks WHERE ts>=? AND ${col} IS NOT NULL GROUP BY ${col}`).bind(ms),
+    env.DB.prepare(`SELECT ${col} k, SUM(spend) v FROM spend WHERE day>=? AND day<=? AND ${col} IS NOT NULL GROUP BY ${col}`).bind(from || "1970-01-01", td),
+    env.DB.prepare(`SELECT k.${col} k, SUM(v.payout) r, COUNT(*) n FROM conversions v JOIN clicks k ON k.click_id=v.click_id WHERE v.ts>=? AND v.ts<? AND k.${col} IS NOT NULL GROUP BY k.${col}`).bind(ms, ms2),
+    env.DB.prepare(`SELECT ${col} k, COUNT(*) n FROM clicks WHERE ts>=? AND ts<? AND ${col} IS NOT NULL GROUP BY ${col}`).bind(ms, ms2),
   ]);
   for (const r of sp.results as any[]) get(String(r.k)).spend = r.v;
   for (const r of rv.results as any[]) { const a = get(String(r.k)); a.revenue = r.r; a.conversions = r.n; }
@@ -282,17 +283,17 @@ const DIMS: Record<string, string> = { creative: "spark_code", ad_account: "adve
 app.get("/api/roas", async (c) => {
   const col = DIMS[c.req.query("by") ?? "creative"];
   if (!col) return c.json({ error: "bad dimension" }, 400);
-  const m = await aggregate(c.env, col, c.req.query("from") ?? "");
+  const m = await aggregate(c.env, col, c.req.query("from") ?? "", c.req.query("to") ?? "");
   return c.json([...m].map(([key, a]) => ({ key, ...a, roas: roasOf(a.spend, a.revenue) })).sort((a, b) => b.spend - a.spend));
 });
 
 // Every Spark: lifetime ROAS across ALL accounts it ever ran on, with per-account breakdown and account status.
 app.get("/api/sparks", async (c) => {
-  const from = c.req.query("from") ?? "", ms = msOf(from);
+  const from = c.req.query("from") ?? "", to = c.req.query("to") ?? "", ms = msOf(from), ms2 = upTo(to), td = to || "9999-12-31";
   const [sp, rv, ck, ads, ac, nm] = await c.env.DB.batch([
-    c.env.DB.prepare("SELECT spark_code s, advertiser_id a, SUM(spend) v FROM spend WHERE day>=? AND spark_code IS NOT NULL GROUP BY spark_code, advertiser_id").bind(from || "1970-01-01"),
-    c.env.DB.prepare("SELECT k.spark_code s, k.advertiser_id a, SUM(v.payout) r, COUNT(*) n FROM conversions v JOIN clicks k ON k.click_id=v.click_id WHERE v.ts>=? AND k.spark_code IS NOT NULL GROUP BY k.spark_code, k.advertiser_id").bind(ms),
-    c.env.DB.prepare("SELECT spark_code s, advertiser_id a, COUNT(*) n FROM clicks WHERE ts>=? AND spark_code IS NOT NULL GROUP BY spark_code, advertiser_id").bind(ms),
+    c.env.DB.prepare("SELECT spark_code s, advertiser_id a, SUM(spend) v FROM spend WHERE day>=? AND day<=? AND spark_code IS NOT NULL GROUP BY spark_code, advertiser_id").bind(from || "1970-01-01", td),
+    c.env.DB.prepare("SELECT k.spark_code s, k.advertiser_id a, SUM(v.payout) r, COUNT(*) n FROM conversions v JOIN clicks k ON k.click_id=v.click_id WHERE v.ts>=? AND v.ts<? AND k.spark_code IS NOT NULL GROUP BY k.spark_code, k.advertiser_id").bind(ms, ms2),
+    c.env.DB.prepare("SELECT spark_code s, advertiser_id a, COUNT(*) n FROM clicks WHERE ts>=? AND ts<? AND spark_code IS NOT NULL GROUP BY spark_code, advertiser_id").bind(ms, ms2),
     c.env.DB.prepare("SELECT spark_code s, advertiser_id a, COUNT(*) groups, MIN(created_at) first, MAX(item_id) item FROM ads GROUP BY spark_code, advertiser_id"),
     c.env.DB.prepare("SELECT advertiser_id, name, status, status_note FROM accounts"),
     c.env.DB.prepare("SELECT spark_code, name FROM spark_names"),
@@ -331,10 +332,10 @@ app.post("/api/spark-name", async (c) => {
 
 // Campaigns with their ad groups (each ad group = one Spark ad)
 app.get("/api/campaigns", async (c) => {
-  const from = c.req.query("from") ?? "";
+  const from = c.req.query("from") ?? "", to = c.req.query("to") ?? "";
   const [meta, camp, grp] = [
     (await c.env.DB.prepare("SELECT campaign_id, advertiser_id, spark_code, adgroup_id, created_at FROM ads").all()).results as any[],
-    await aggregate(c.env, "campaign_id", from), await aggregate(c.env, "adgroup_id", from),
+    await aggregate(c.env, "campaign_id", from, to), await aggregate(c.env, "adgroup_id", from, to),
   ];
   const out = new Map<string, any>();
   for (const m of meta) {
@@ -346,13 +347,13 @@ app.get("/api/campaigns", async (c) => {
 });
 
 app.get("/api/overview", async (c) => {
-  const from = c.req.query("from") ?? day(now() - 6 * 864e5), ms = msOf(from);
+  const from = c.req.query("from") ?? day(now() - 6 * 864e5), to = c.req.query("to") ?? "", ms = msOf(from), ms2 = upTo(to), td = to || "9999-12-31";
   const [sp, rv, one] = await c.env.DB.batch([
-    c.env.DB.prepare("SELECT day, SUM(spend) s FROM spend WHERE day>=? GROUP BY day").bind(from),
-    c.env.DB.prepare("SELECT date(ts/1000,'unixepoch') day, SUM(payout) r FROM conversions WHERE ts>=? GROUP BY day").bind(ms),
-    c.env.DB.prepare(`SELECT (SELECT COUNT(*) FROM clicks WHERE ts>=?1) clicks, (SELECT COUNT(*) FROM conversions WHERE ts>=?1) conversions,
-      (SELECT COUNT(*) FROM launches WHERE status='done' AND created_at>=?1) launches_done, (SELECT COUNT(*) FROM launches WHERE status='error' AND created_at>=?1) launches_error,
-      (SELECT COUNT(*) FROM appeal_log WHERE ts>=?1) appeals, (SELECT COUNT(*) FROM accounts WHERE status!='active') inactive_accounts`).bind(ms),
+    c.env.DB.prepare("SELECT day, SUM(spend) s FROM spend WHERE day>=? AND day<=? GROUP BY day").bind(from, td),
+    c.env.DB.prepare("SELECT date(ts/1000,'unixepoch') day, SUM(payout) r FROM conversions WHERE ts>=? AND ts<? GROUP BY day").bind(ms, ms2),
+    c.env.DB.prepare(`SELECT (SELECT COUNT(*) FROM clicks WHERE ts>=?1 AND ts<?2) clicks, (SELECT COUNT(*) FROM conversions WHERE ts>=?1 AND ts<?2) conversions,
+      (SELECT COUNT(*) FROM launches WHERE status='done' AND created_at>=?1 AND created_at<?2) launches_done, (SELECT COUNT(*) FROM launches WHERE status='error' AND created_at>=?1 AND created_at<?2) launches_error,
+      (SELECT COUNT(*) FROM appeal_log WHERE ts>=?1 AND ts<?2) appeals, (SELECT COUNT(*) FROM accounts WHERE status!='active') inactive_accounts`).bind(ms, ms2),
   ]);
   const days: Record<string, any> = {};
   for (const r of sp.results as any[]) days[r.day] = { day: r.day, spend: r.s, revenue: 0 };
