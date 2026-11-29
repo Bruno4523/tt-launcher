@@ -1,17 +1,18 @@
 name = "tt-launcher"
 main = "src/index.ts"
 compatibility_date = "2025-01-01"
+routes = [{ pattern = "launch.affiliateops.uk", custom_domain = true }]
 
 [assets]
 directory = "./public"
 
 [vars]
-TRACKER_URL = "https://track.yourdomain.com"
+TRACKER_URL = "https://launch.affiliateops.uk"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "tt-launcher"
-database_id = "REPLACE_AFTER_CREATE"
+database_id = "a587e03d-7497-4f73-adfd-3eb5249a695a"
 
 [[queues.producers]]
 binding = "LAUNCH_Q"
@@ -24,9 +25,3 @@ max_retries = 1
 
 [triggers]
 crons = ["*/5 * * * *"]
-
-# Secrets (wrangler secret put): ENC_KEY (base64 of 32 random bytes), API_KEY
-# Setup:
-#   npm i hono && npm i -D wrangler @cloudflare/workers-types typescript
-#   wrangler d1 create tt-launcher && wrangler d1 execute tt-launcher --file=schema.sql --remote
-#   wrangler queues create tt-launch && wrangler deploy
