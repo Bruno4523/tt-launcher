@@ -477,7 +477,7 @@ async function refreshStatuses(env: Env, force = false) {
           const ok = a.status === "STATUS_ENABLE";
           await save(id, ok ? "active" : "suspended", ok ? null : String(a.status), a.balance, a.currency);
         }
-        for (const id of ids) if (!seen.has(id)) await save(id, "error", "not returned by TikTok");
+        for (const id of ids) if (!seen.has(id)) await save(id, "error", ("not returned by TikTok: " + JSON.stringify(d ?? null)).slice(0, 220));
       };
       try { await apply(chunk.map((r) => r.advertiser_id)); }
       catch { await pool(chunk, 3, async (r) => { try { await apply([r.advertiser_id]); } catch (e: any) { await save(r.advertiser_id, "error", String(e.message).slice(0, 140)); } }); }
