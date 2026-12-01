@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 
 type Env = {
-  DB: D1Database; LAUNCH_Q: Queue; ENC_KEY: string; TRACKER_URL: string; API_KEY: string; PB_SECRET?: string;
+  DB: D1Database; LAUNCH_Q: Queue; ENC_KEY: string; TRACKER_URL: string; API_KEY: string; PB_SECRET?: string; TT_APP_ID?: string; TT_APP_SECRET?: string;
 };
 const API = "https://business-api.tiktok.com/open_api/v1.3";
 const app = new Hono<{ Bindings: Env }>();
@@ -163,6 +163,38 @@ app.delete("/api/bcs/:id", async (c) => {
   await c.env.DB.batch([c.env.DB.prepare("DELETE FROM accounts WHERE bc_key=?").bind(c.req.param("id")), c.env.DB.prepare("DELETE FROM bcs WHERE id=?").bind(c.req.param("id"))]);
   tokCache.delete(c.req.param("id"));
   return c.json({ ok: true });
+});
+
+/* ============ connect a BC with TikTok authorization (token never passes through the browser or chat) ============ */
+const b64u = (t: string) => btoa(unescape(encodeURIComponent(t))).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" }[c] as string));
+const unb64u = (t: string) => decodeURIComponent(escape(atob(t.replace(/-/g, "+").replace(/_/g, "/"))));
+const escH = (t: string) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+app.get("/api/connect-url", async (c) => {
+  if (!c.env.TT_APP_ID || !c.env.TT_APP_SECRET) return c.json({ error: "Add TT_APP_ID and TT_APP_SECRET to the Worker first" }, 400);
+  const name = (c.req.query("name") || "").trim(), bc = (c.req.query("bc_id") || "").trim();
+  if (!name || !bc) return c.json({ error: "Fill in the label and the BC ID" }, 400);
+  const p = b64u(JSON.stringify({ n: name, b: bc, t: now() }));
+  const state = p + "." + (await sign(c.env, p));
+  return c.json({ url: `https://business-api.tiktok.com/portal/auth?app_id=${encodeURIComponent(c.env.TT_APP_ID)}&state=${state}&redirect_uri=${encodeURIComponent(c.env.TRACKER_URL + "/callback")}` });
+});
+app.get("/callback", async (c) => {
+  const q = c.req.query();
+  const page = (ok: boolean, msg: string) => c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0714;color:#eee;font-family:Inter,system-ui,sans-serif"><div style="background:#17102a;border:1px solid #3a2a63;border-radius:16px;padding:32px;max-width:420px;text-align:center"><div style="font-size:34px">${ok ? "✓" : "!"}</div><h2 style="margin:8px 0">${ok ? "BC connected" : "Could not connect"}</h2><p style="color:#b9acd9">${escH(msg)}</p><a href="/#/settings" style="display:inline-block;margin-top:14px;padding:10px 18px;border-radius:10px;background:#8b5cf6;color:#fff;text-decoration:none;font-weight:600">Back to Launchpad</a></div>`, ok ? 200 : 400);
+  const code = q.auth_code || q.code, [p, sig] = (q.state || "").split(".");
+  if (!code || !p || sig !== (await sign(c.env, p))) return page(false, "This link is invalid. Start again from Settings.");
+  let st: any; try { st = JSON.parse(unb64u(p)); } catch { return page(false, "Bad state."); }
+  if (now() - st.t > 30 * 60e3) return page(false, "The request expired. Start again from Settings.");
+  if (!c.env.TT_APP_ID || !c.env.TT_APP_SECRET) return page(false, "App ID or secret missing on the Worker.");
+  const r = await fetch(API + "/oauth2/access_token/", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ app_id: c.env.TT_APP_ID, secret: c.env.TT_APP_SECRET, auth_code: code }) });
+  const j: any = await r.json().catch(() => ({ code: -1, message: "bad response " + r.status }));
+  if (j.code !== 0 || !j.data?.access_token) return page(false, "TikTok said: " + (j.message || "unknown error"));
+  const ex = await c.env.DB.prepare("SELECT id FROM bcs WHERE bc_id=?").bind(String(st.b)).first<any>();
+  const id = ex?.id ?? crypto.randomUUID(), tk = await enc(c.env, j.data.access_token);
+  if (ex) { await c.env.DB.prepare("UPDATE bcs SET name=?, token_enc=? WHERE id=?").bind(String(st.n), tk, id).run(); tokCache.delete(id); }
+  else await c.env.DB.prepare("INSERT INTO bcs VALUES (?,?,?,?,?)").bind(id, String(st.n), String(st.b), tk, now()).run();
+  const advs: string[] = (j.data.advertiser_ids ?? []).map(String);
+  for (const a of advs) await upsertAcct(c.env, id, a).run();
+  return page(true, `${st.n} is connected${advs.length ? ` and ${advs.length} ad account${advs.length > 1 ? "s were" : " was"} found` : ""}.`);
 });
 
 /* ============ accounts ============ */

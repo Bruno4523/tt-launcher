@@ -8,6 +8,7 @@ directory = "./public"
 
 [vars]
 TRACKER_URL = "https://launch.affiliateops.uk"
+TT_APP_ID = "7714287449283379218"
 
 [[d1_databases]]
 binding = "DB"
