@@ -278,7 +278,7 @@ async function resolveSpark(env: Env, bc: string, adv: string, code: string) {
   try { d = await info(); } catch { await tt(env, bc, "/tt_video/authorize/", { advertiser_id: adv, auth_code: code }); d = await info(); }
   const itemId = d?.video_info?.item_id ?? d?.item_info?.item_id ?? d?.item_id;
   if (!itemId) throw new Error("Spark code did not return a post (item_id). Check the code and the account.");
-  return { itemId: String(itemId), identityId: d?.user_info?.identity_id ?? d?.identity_info?.identity_id };
+  return { itemId: String(itemId), identityId: d?.user_info?.identity_id ?? d?.identity_info?.identity_id, raw: d };
 }
 
 async function launchOne(env: Env, m: any) {
@@ -288,7 +288,16 @@ async function launchOne(env: Env, m: any) {
     const acct = await env.DB.prepare("SELECT identity_id,status FROM accounts WHERE advertiser_id=?").bind(adv).first<any>();
     if (acct?.status === "suspended") throw new Error("Account is marked suspended. Pick another account.");
     const sp = await resolveSpark(env, cfg.bc, adv, code);
-    const identityId = acct?.identity_id || cfg.identity_id || sp.identityId;
+    let identityId = acct?.identity_id || cfg.identity_id || sp.identityId;
+    if (!identityId) {
+      try {
+        const it = await tt(env, cfg.bc, "/identity/get/", undefined, { advertiser_id: adv, identity_type: cfg.identity_type || "AUTH_CODE", page_size: 100 });
+        const list: any[] = it?.identity_list ?? [];
+        const hit = list.find((x) => String(x.item_id ?? x.video_id ?? "") === sp.itemId) ?? list.find((x) => !x.item_id) ?? list[0];
+        identityId = hit?.identity_id;
+      } catch {}
+      if (!identityId) throw new Error("No identity for this Spark. TikTok info: " + JSON.stringify(sp.raw ?? null).slice(0, 300));
+    }
 
     let cardImg = cfg.card_image_id || "";
     if (cfg.card_id) { step = "card"; cardImg = await cardImageFor(env, cfg.bc, adv, cfg.card_id); }
