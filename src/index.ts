@@ -288,16 +288,20 @@ async function launchOne(env: Env, m: any) {
     const acct = await env.DB.prepare("SELECT identity_id,status FROM accounts WHERE advertiser_id=?").bind(adv).first<any>();
     if (acct?.status === "suspended") throw new Error("Account is marked suspended. Pick another account.");
     const sp = await resolveSpark(env, cfg.bc, adv, code);
-    let identityId = acct?.identity_id || cfg.identity_id || sp.identityId;
+    let identityId: string | undefined = cfg.identity_id || undefined;
+    let idDbg = "";
     if (!identityId) {
       try {
         const it = await tt(env, cfg.bc, "/identity/get/", undefined, { advertiser_id: adv, identity_type: cfg.identity_type || "AUTH_CODE", page_size: 100 });
         const list: any[] = it?.identity_list ?? [];
-        const hit = list.find((x) => String(x.item_id ?? x.video_id ?? "") === sp.itemId) ?? list.find((x) => !x.item_id) ?? list[0];
+        idDbg = JSON.stringify(list.slice(0, 3)).slice(0, 300);
+        const hit = list.find((x) => String(x.item_id ?? x.video_id ?? "") === sp.itemId) ?? list[0];
         identityId = hit?.identity_id;
-      } catch {}
-      if (!identityId) throw new Error("No identity for this Spark. TikTok info: " + JSON.stringify(sp.raw ?? null).slice(0, 300));
+      } catch (e2: any) { idDbg = "identity/get: " + String(e2.message).slice(0, 150); }
     }
+    identityId = identityId || acct?.identity_id || sp.identityId;
+    if (!identityId) throw new Error("No identity for this Spark. " + idDbg + " info: " + JSON.stringify(sp.raw ?? null).slice(0, 250));
+    (m as any).idUsed = `${cfg.identity_type || "AUTH_CODE"}:${identityId} list=${idDbg} spark=${sp.identityId ?? ""}`;
 
     let cardImg = cfg.card_image_id || "";
     if (cfg.card_id) { step = "card"; cardImg = await cardImageFor(env, cfg.bc, adv, cfg.card_id); }
@@ -347,7 +351,7 @@ async function launchOne(env: Env, m: any) {
     await env.DB.prepare("UPDATE launches SET status='done' WHERE id=?").bind(launchId).run();
   } catch (e: any) {
     try { const l = await env.DB.prepare("SELECT campaign_id FROM launches WHERE id=?").bind(launchId).first<any>(); const n2 = await env.DB.prepare("SELECT COUNT(*) n FROM ads WHERE campaign_id=?").bind(String(l?.campaign_id ?? "")).first<any>(); if (l?.campaign_id && !n2?.n) await tt(env, cfg.bc, "/campaign/status/update/", { advertiser_id: adv, campaign_ids: [String(l.campaign_id)], operation_status: "DELETE" }); } catch {}
-    await env.DB.prepare("UPDATE launches SET status='error', error=? WHERE id=?").bind(`[${step}] ${e.message}`, launchId).run();
+    await env.DB.prepare("UPDATE launches SET status='error', error=? WHERE id=?").bind(`[${step}] ${e.message}` + ((m as any).idUsed && /^ad /.test(step) ? ` | identity ${(m as any).idUsed}`.slice(0, 500) : ""), launchId).run();
   }
 }
 
