@@ -321,6 +321,7 @@ async function launchOne(env: Env, m: any) {
     });
     await env.DB.prepare("UPDATE launches SET campaign_id=? WHERE id=?").bind(String(camp.campaign_id), launchId).run();
 
+    const tgt = (cfg.bid_strategy ? cfg.bid_strategy === "TARGET" : !!cfg.bid) && +cfg.bid > 0;
     const n = Math.max(1, +cfg.adGroupCount || 1);
     const start = utc(now() - 60_000), end = utc(now() + (+cfg.runDays || 365) * 864e5);
     const sig = await sign(env, cfg.landing_url);
@@ -329,7 +330,7 @@ async function launchOne(env: Env, m: any) {
       const ag = await tt(env, cfg.bc, man ? "/adgroup/create/" : "/smart_plus/adgroup/create/", {
         advertiser_id: adv, request_id: rid(), campaign_id: camp.campaign_id, adgroup_name: `AG${i + 1}_${code.replace(/[^\w]/g, "").slice(0, 8)}`,
         promotion_type: "WEBSITE", optimization_goal: cfg.optimization_goal || "CONVERT", ...(cfg.pixel_id ? { pixel_id: +cfg.pixel_id } : {}), ...(cfg.optimization_event ? { optimization_event: cfg.optimization_event } : {}),
-        bid_type: cfg.bid ? "BID_TYPE_CUSTOM" : "BID_TYPE_NO_BID", ...(cfg.bid ? { conversion_bid_price: +cfg.bid } : {}), billing_event: man && (cfg.optimization_goal || "CONVERT") === "CLICK" ? "CPC" : "OCPM",
+        ...(tgt ? { bid_type: "BID_TYPE_CUSTOM", ...(man && (cfg.optimization_goal || "CONVERT") === "CLICK" ? { bid_price: +cfg.bid } : { conversion_bid_price: +cfg.bid }) } : { bid_type: "BID_TYPE_NO_BID" }), billing_event: man && (cfg.optimization_goal || "CONVERT") === "CLICK" ? "CPC" : "OCPM",
         ...(man ? { location_ids: cfg.locations, age_groups: cfg.age_groups, gender: cfg.gender || "GENDER_UNLIMITED" } : { targeting_spec: { targeting_optimization_mode: "MANUAL", location_ids: cfg.locations, age_groups: cfg.age_groups, gender: cfg.gender || "GENDER_UNLIMITED" } }),
         placement_type: "PLACEMENT_TYPE_NORMAL", placements: cfg.placements ?? ["PLACEMENT_TIKTOK"],
         schedule_type: dyn ? "SCHEDULE_FROM_NOW" : "SCHEDULE_START_END", schedule_start_time: start, ...(dyn ? {} : { schedule_end_time: end }),
@@ -441,6 +442,19 @@ app.post("/api/spark-name", async (c) => {
   if (n) await c.env.DB.prepare("INSERT INTO spark_names VALUES (?,?) ON CONFLICT(spark_code) DO UPDATE SET name=excluded.name").bind(spark_code, n).run();
   else await c.env.DB.prepare("DELETE FROM spark_names WHERE spark_code=?").bind(spark_code).run();
   return c.json({ ok: true });
+});
+
+// Diagnostic: read what TikTok stored for a campaign (all ad groups and ads), to copy field names from a hand-made ad
+app.get("/api/inspect", async (c) => {
+  const adv = c.req.query("adv") ?? "", q = c.req.query("campaign") ?? "";
+  const a = await c.env.DB.prepare("SELECT bc_key FROM accounts WHERE advertiser_id=?").bind(adv).first<any>();
+  if (!a) return c.json({ error: "unknown advertiser" }, 404);
+  const out: any = {};
+  const flt = q ? { filtering: JSON.stringify({ campaign_ids: [q] }) } : {};
+  for (const [k, path] of [["campaigns", "/campaign/get/"], ["adgroups", "/adgroup/get/"], ["ads", "/ad/get/"], ["smart_ads", "/smart_plus/ad/get/"], ["smart_adgroups", "/smart_plus/adgroup/get/"]] as const) {
+    try { out[k] = await tt(c.env, a.bc_key, path, undefined, { advertiser_id: adv, page_size: 20, ...(q ? { filtering: { campaign_ids: [q] } } : {}) }); } catch (e: any) { out[k] = "error: " + e.message; }
+  }
+  return c.json(out);
 });
 
 // Campaigns with their ad groups (each ad group = one Spark ad)
