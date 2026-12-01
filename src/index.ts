@@ -69,6 +69,23 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 
+/* ============ offers (name + logo, shown in the UI and used as a ROAS dimension) ============ */
+app.get("/api/offers", async (c) => {
+  const rows = (await c.env.DB.prepare("SELECT id, name, logo FROM offers ORDER BY created_at DESC").all()).results as any[];
+  return c.json(rows.map((x) => ({ id: x.id, name: x.name, logo: x.logo || "" })));
+});
+app.post("/api/offers", async (c) => {
+  const b: any = await c.req.json();
+  const name = String(b.name || "").trim().slice(0, 60), logo = String(b.logo || "");
+  if (!name) return c.json({ error: "Give the offer a name" }, 400);
+  if (logo && (!logo.startsWith("data:image/") || logo.length > 400_000)) return c.json({ error: "Logo must be a small image" }, 400);
+  if (b.id) { await c.env.DB.prepare("UPDATE offers SET name=?, logo=? WHERE id=?").bind(name, logo, String(b.id)).run(); return c.json({ id: b.id }); }
+  const id = rid();
+  await c.env.DB.prepare("INSERT INTO offers (id, name, logo, created_at) VALUES (?,?,?,?)").bind(id, name, logo, now()).run();
+  return c.json({ id });
+});
+app.delete("/api/offers/:id", async (c) => { await c.env.DB.prepare("DELETE FROM offers WHERE id=?").bind(c.req.param("id")).run(); return c.json({ ok: true }); });
+
 /* ============ pop-up card library ============ */
 async function cardImageFor(env: Env, bcKey: string, adv: string, cardId: string): Promise<string> {
   const hit = await env.DB.prepare("SELECT image_id FROM card_uploads WHERE card_id=? AND advertiser_id=?").bind(cardId, adv).first<any>();
@@ -271,7 +288,7 @@ async function launchOne(env: Env, m: any) {
       });
       step = `ad ${i + 1}/${n}`;
       // static values in the click URL: attribution never depends on TikTok macros except the ad id
-      const track = `${env.TRACKER_URL}/click?adv=${adv}&c=${camp.campaign_id}&g=${ag.adgroup_id}&s=${encodeURIComponent(code)}&v=${sp.itemId}&a=__CID__&p=${encodeURIComponent(cfg.clickid_param || "sub1")}&to=${encodeURIComponent(cfg.landing_url)}&sig=${sig}`;
+      const track = `${env.TRACKER_URL}/click?adv=${adv}&c=${camp.campaign_id}&g=${ag.adgroup_id}&s=${encodeURIComponent(code)}&v=${sp.itemId}&a=__CID__&p=${encodeURIComponent(cfg.clickid_param || "sub1")}&o=${encodeURIComponent(cfg.offer_id || "")}&to=${encodeURIComponent(cfg.landing_url)}&sig=${sig}`;
       const ad = await tt(env, cfg.bc, "/smart_plus/ad/create/", {
         advertiser_id: adv, adgroup_id: ag.adgroup_id, ad_name: `${code.replace(/[^\w]/g, "").slice(0, 8)}_${i + 1}`,
         creative_list: [{ creative_info: { ad_format: "SINGLE_VIDEO", tiktok_item_id: sp.itemId, identity_type: cfg.identity_type || "AUTH_CODE", identity_id: identityId } }],
@@ -279,8 +296,8 @@ async function launchOne(env: Env, m: any) {
         landing_page_url_list: [{ landing_page_url: track }],
         ...(cardImg ? { end_card_id: cardImg } : {}), // VERIFY: field for your pop-up card
       });
-      await env.DB.prepare("INSERT OR REPLACE INTO ads (ad_id,adgroup_id,campaign_id,advertiser_id,spark_code,item_id,status,created_at) VALUES (?,?,?,?,?,?,?,?)")
-        .bind(String(ad.smart_plus_ad_id ?? ad.ad_id ?? ""), String(ag.adgroup_id), String(camp.campaign_id), adv, code, sp.itemId, "ACTIVE", now()).run();
+      await env.DB.prepare("INSERT OR REPLACE INTO ads (ad_id,adgroup_id,campaign_id,advertiser_id,spark_code,item_id,status,created_at,offer_id) VALUES (?,?,?,?,?,?,?,?,?)")
+        .bind(String(ad.smart_plus_ad_id ?? ad.ad_id ?? ""), String(ag.adgroup_id), String(camp.campaign_id), adv, code, sp.itemId, "ACTIVE", now(), cfg.offer_id || null).run();
     }
     await env.DB.prepare("UPDATE launches SET status='done' WHERE id=?").bind(launchId).run();
   } catch (e: any) {
@@ -295,7 +312,7 @@ app.get("/click", async (c) => {
   let dest: URL; try { dest = new URL(q.to); if (!/^https?:$/.test(dest.protocol)) throw 0; } catch { return c.text("bad url", 400); }
   const id = crypto.randomUUID().replace(/-/g, "");
   dest.searchParams.set(q.p || "sub1", id);
-  c.executionCtx.waitUntil(c.env.DB.prepare("INSERT INTO clicks VALUES (?,?,?,?,?,?,?,?)").bind(id, q.adv ?? null, q.c ?? null, q.g ?? null, q.a ?? null, q.s ?? null, q.v ?? null, now()).run());
+  c.executionCtx.waitUntil(c.env.DB.prepare("INSERT INTO clicks (click_id,advertiser_id,campaign_id,adgroup_id,ad_id,spark_code,item_id,ts,offer_id) VALUES (?,?,?,?,?,?,?,?,?)").bind(id, q.adv ?? null, q.c ?? null, q.g ?? null, q.a ?? null, q.s ?? null, q.v ?? null, now(), q.o || null).run());
   return c.redirect(dest.toString(), 302);
 });
 // Give your network: https://YOUR-DOMAIN/postback?clickid={sub1}&payout={payout}&key=YOUR_PB_SECRET  (key only if PB_SECRET is set)
@@ -322,7 +339,7 @@ async function aggregate(env: Env, col: string, from: string, to = ""): Promise<
   for (const r of ck.results as any[]) get(String(r.k)).clicks = r.n;
   return out;
 }
-const DIMS: Record<string, string> = { creative: "spark_code", ad_account: "advertiser_id", campaign: "campaign_id", adgroup: "adgroup_id" };
+const DIMS: Record<string, string> = { offer: "offer_id", creative: "spark_code", ad_account: "advertiser_id", campaign: "campaign_id", adgroup: "adgroup_id" };
 app.get("/api/roas", async (c) => {
   const col = DIMS[c.req.query("by") ?? "creative"];
   if (!col) return c.json({ error: "bad dimension" }, 400);
@@ -439,7 +456,7 @@ async function refreshStatuses(env: Env, force = false) {
 // Daily spend per ad group (= per Spark ad). Re-pulls the last 3 days so late stats are corrected.
 async function syncSpend(env: Env) {
   const accts = (await env.DB.prepare("SELECT DISTINCT a.advertiser_id, ac.bc_key FROM ads a JOIN accounts ac ON ac.advertiser_id=a.advertiser_id").all()).results as any[];
-  const ads = new Map(((await env.DB.prepare("SELECT adgroup_id, ad_id, campaign_id, advertiser_id, spark_code FROM ads").all()).results as any[]).map((a) => [a.adgroup_id, a]));
+  const ads = new Map(((await env.DB.prepare("SELECT adgroup_id, ad_id, campaign_id, advertiser_id, spark_code, offer_id FROM ads").all()).results as any[]).map((a) => [a.adgroup_id, a]));
   const start = day(now() - 3 * 864e5), end = day(now());
   await pool(accts, 4, async (a) => {
     await safe("spend " + a.advertiser_id, async () => {
@@ -451,8 +468,8 @@ async function syncSpend(env: Env) {
         });
         const st = (d.list ?? []).flatMap((row: any) => {
           const ad = ads.get(String(row.dimensions.adgroup_id)); if (!ad) return [];
-          return [env.DB.prepare("INSERT INTO spend (day,advertiser_id,campaign_id,adgroup_id,ad_id,spark_code,spend) VALUES (?,?,?,?,?,?,?) ON CONFLICT(day,adgroup_id) DO UPDATE SET spend=excluded.spend")
-            .bind(String(row.dimensions.stat_time_day).slice(0, 10), ad.advertiser_id, ad.campaign_id, ad.adgroup_id, ad.ad_id, ad.spark_code, parseFloat(row.metrics.spend) || 0)];
+          return [env.DB.prepare("INSERT INTO spend (day,advertiser_id,campaign_id,adgroup_id,ad_id,spark_code,spend,offer_id) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(day,adgroup_id) DO UPDATE SET spend=excluded.spend, offer_id=excluded.offer_id")
+            .bind(String(row.dimensions.stat_time_day).slice(0, 10), ad.advertiser_id, ad.campaign_id, ad.adgroup_id, ad.ad_id, ad.spark_code, parseFloat(row.metrics.spend) || 0, ad.offer_id ?? null)];
         });
         for (let i = 0; i < st.length; i += 80) await env.DB.batch(st.slice(i, i + 80));
         total = d.page_info?.total_page ?? 1; page++;

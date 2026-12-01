@@ -133,7 +133,7 @@ async function api(p,o={},retry=true){
   const j=await r.json();if(!r.ok)throw new Error(j.error||"Request failed");return j}
 
 const AGES=["AGE_13_17","AGE_18_24","AGE_25_34","AGE_35_44","AGE_45_54","AGE_55_100"];
-const DEF={name:"",mode:"CBO",budget_mode:"BUDGET_MODE_DAY",budget:50,bid:"",locations:[],age_groups:["AGE_25_34","AGE_35_44","AGE_45_54"],gender:"GENDER_UNLIMITED",adGroupCount:2,runDays:365,landing_url:"",clickid_param:"sub1",cta:"LEARN_MORE",card_image_id:"",card_id:"",identity_type:"AUTH_CODE",identity_id:"",pixel_id:"",optimization_event:"SHOPPING",objective:"WEB_CONVERSIONS"};
+const DEF={name:"",mode:"CBO",budget_mode:"BUDGET_MODE_DAY",budget:50,bid:"",locations:[],age_groups:["AGE_25_34","AGE_35_44","AGE_45_54"],gender:"GENDER_UNLIMITED",adGroupCount:2,runDays:365,landing_url:"",clickid_param:"sub1",cta:"LEARN_MORE",card_image_id:"",card_id:"",offer_id:"",identity_type:"AUTH_CODE",identity_id:"",pixel_id:"",optimization_event:"SHOPPING",objective:"WEB_CONVERSIONS"};
 const S={bc:localStorage.bc||"",bcs:[],all:[],accts:[],presets:[],countries:[],form:null,presetId:null,sel:new Set(),codes:"",q:"",onlySel:false,by:"creative",range:7,srange:0,cust:{range:{f:new Date(Date.now()-6*864e5).toISOString().slice(0,10),t:new Date().toISOString().slice(0,10)},srange:{f:new Date(Date.now()-6*864e5).toISOString().slice(0,10),t:new Date().toISOString().slice(0,10)}},sort:"spend",sfilter:"all",open:new Set(),running:0,fails:0,note:""};
 const IC={home:'<path d="M3 11l9-8 9 8v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/>',launch:'<path d="M12 3l5 6h-3.5v8h-3V9H7z"/><path d="M5 21h14"/>',presets:'<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',campaigns:'<rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/>',sparks:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/>',accounts:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.5 3.2-5.5 6.5-5.5s5.9 2 6.5 5.5"/><path d="M16 5a3.5 3.5 0 010 6.5M18 14.5c2 .6 3.2 2.4 3.5 5"/>',roas:'<path d="M4 20V11M10 20V4M16 20v-6M22 20H2"/>',tracker:'<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',history:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',appeals:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'};
 const NAV=[["Overview",[["home","Home","Your numbers at a glance"]]],
@@ -187,6 +187,10 @@ $("#newL").onclick=()=>{location.hash="#/launch"};
 const F=(label,html,cls="")=>`<label class="f ${cls}"><span>${label}</span>${html}</label>`;
 const inp=(k,t="text",ph="")=>`<input data-k="${k}" type="${t}" placeholder="${ph}">`;
 const selc=(k,o)=>`<select data-k="${k}">${o.map(x=>Array.isArray(x)?`<option value="${x[0]}">${x[1]}</option>`:`<option>${x}</option>`).join("")}</select>`;
+const loadOffers=async()=>{S.offers=await api("/api/offers").catch(()=>S.offers||[])};
+const offerOf=id=>(S.offers||[]).find(o=>o.id==id);
+const offerBadge=(o,sz=22)=>o?`<span style="display:inline-flex;align-items:center;gap:8px">${o.logo?`<img src="${o.logo}" style="width:${sz}px;height:${sz}px;border-radius:6px;object-fit:cover">`:`<span style="width:${sz}px;height:${sz}px;border-radius:6px;background:#3a2a63;display:inline-block"></span>`}<b style="font-weight:600">${esc(o.name)}</b></span>`:"";
+const shrink=f=>new Promise((res,rej)=>{const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{const k=Math.min(1,160/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL("image/png"))};im.onerror=()=>rej(new Error("Could not read the image"));im.src=u});
 const rq=k=>S[k]=="c"?`from=${S.cust[k].f}&to=${S.cust[k].t}`:`from=${fromDate(S[k])}`;
 const rangeChips=(key="range",opts=[[1,"Today"],[7,"7 days"],[30,"30 days"]])=>{const c=S.cust[key];return`<div class="chips">${opts.map(([d,l])=>`<span class="chip ${S[key]==d?"on":""}" data-range="${d}" data-rk="${key}">${l}</span>`).join("")}<span class="chip ${S[key]=="c"?"on":""}" data-cust="${key}">Custom</span>${S[key]=="c"?`<input type="date" class="dt" data-cd="${key}" data-w="f" value="${c.f}"><span class="mute" style="font-size:12px">to</span><input type="date" class="dt" data-cd="${key}" data-w="t" value="${c.t}">`:""}</div>`};
 const sortChips=()=>`<div class="chips">${[["spend","Spend"],["roas","ROAS"],["profit","Profit"]].map(([k,l])=>`<span class="chip ${S.sort==k?"on":""}" data-sort="${k}">Sort: ${l}</span>`).join("")}</div>`;
@@ -296,6 +300,7 @@ function settingsCard(P){return`  <div class="card pad"><h3>Preset settings</h3>
     ${F("Gender",selc("gender",["GENDER_UNLIMITED","GENDER_MALE","GENDER_FEMALE"]),"wide")}
     <div class="f wide"><span>Countries</span><div class="cc" id="cc"><input id="ccq" placeholder="Type a country, e.g. United"><div class="dd" id="dd"></div></div></div>
     <div class="f wide"><span>Ages</span><div class="chips">${AGES.map(a=>`<label class="chip" data-agechip="${a}"><input type="checkbox" data-age="${a}" hidden>${a.replace("AGE_","").replace("_","–")}</label>`).join("")}</div></div>
+    ${F("Offer",`<select data-k="offer_id"><option value="">No offer</option>${(S.offers||[]).map(o=>`<option value="${o.id}">${esc(o.name)}</option>`).join("")}</select>`,"wide")}
     ${F("Affiliate link (lander)",inp("landing_url","url","https://offers.network.com/?o=123"),"wide")}
     ${F("Click ID parameter",inp("clickid_param"))}${F("Call to action",inp("cta"))}
     ${F("Pop-up card",`<select data-k="card_id"><option value="">No card</option>${(S.cards||[]).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>`)}${F("Identity type",selc("identity_type",["AUTH_CODE","BC_AUTH_TT","TT_USER"]))}
@@ -304,12 +309,12 @@ function settingsCard(P){return`  <div class="card pad"><h3>Preset settings</h3>
 function presetCard(P){const c=S.form||{},L=(Array.isArray(c.locations)?c.locations:String(c.locations||"").split(",")).filter(Boolean);
   return`<div class="card pad"><h3>Preset</h3><p class="hint">Pick the setup to launch with</p>
   <select id="pre">${P.map(p=>`<option value="${p.id}" ${p.id==S.presetId?"selected":""}>${esc(p.name)}</option>`).join("")}</select>
-  <div class="chips" style="margin-top:12px"><span class="tag t-acc">${esc(c.mode||"")}</span><span class="tag t-acc">$${esc(c.budget||0)}${c.budget_mode=="BUDGET_MODE_DYNAMIC_DAILY_BUDGET"?" dynamic":"/day"}</span><span class="tag t-acc">${esc(c.adGroupCount||1)} ad groups</span>${L.slice(0,4).map(id=>`<span class="tag t-acc">${esc(cname(id))}</span>`).join("")}${L.length>4?`<span class="tag t-acc">+${L.length-4}</span>`:""}</div>
+  ${offerOf(c.offer_id)?`<div style="margin-top:12px">${offerBadge(offerOf(c.offer_id),28)}</div>`:""}<div class="chips" style="margin-top:12px"><span class="tag t-acc">${esc(c.mode||"")}</span><span class="tag t-acc">$${esc(c.budget||0)}${c.budget_mode=="BUDGET_MODE_DYNAMIC_DAILY_BUDGET"?" dynamic":"/day"}</span><span class="tag t-acc">${esc(c.adGroupCount||1)} ad groups</span>${L.slice(0,4).map(id=>`<span class="tag t-acc">${esc(cname(id))}</span>`).join("")}${L.length>4?`<span class="tag t-acc">+${L.length-4}</span>`:""}</div>
   <p class="mute" style="font-size:12px;word-break:break-all;margin-top:10px">${esc(c.landing_url||"No lander set")}</p>
   <a class="btn sm" href="#/editpreset" style="display:inline-block;margin-top:6px">Edit preset</a></div>`}
 const $$=s=>$(s)||{};
 async function launchPage(mode){
-  if(mode=="edit")S.cards=await api("/api/cards").catch(()=>S.cards||[]);
+  await loadOffers();if(mode=="edit")S.cards=await api("/api/cards").catch(()=>S.cards||[]);
   const P=S.presets.filter(p=>p.name!="Last launch");
   if(mode=="launch"){
     if(!P.length){$("#view").innerHTML=`<div class="card pad" style="max-width:520px;margin:40px auto;text-align:center"><h3>Create a preset first</h3><p class="hint">Launching works from presets, so each launch is just: pick a preset, add Spark codes, choose accounts.</p><a class="btn p" href="#/editpreset" id="np">Create your first preset</a></div>`;$("#np").onclick=()=>{S.presetId=null;S.form={...DEF}};return}
@@ -381,21 +386,28 @@ function runModal(since,accts){const m=$("#modal");m.classList.add("show");const
 
 /* ---------- Presets ---------- */
 VIEW.presets=async function(){
-  S.cards=await api("/api/cards").catch(()=>[]);
+  await loadOffers();S.cards=await api("/api/cards").catch(()=>[]);
   $("#view").innerHTML=`<div class="bar-row"><span class="mute">Presets hold your launch settings. Launch just picks one.</span><span class="sp"></span><a class="btn p" href="#/editpreset" id="npb">New preset</a></div>
-  <div class="pgrid">${S.presets.filter(p=>p.name!="Last launch").map(p=>{const c=JSON.parse(p.config),L=(Array.isArray(c.locations)?c.locations:String(c.locations||"").split(",")).filter(Boolean);return`<div class="card pc"><b>${esc(p.name)}</b>
+  <div class="pgrid">${S.presets.filter(p=>p.name!="Last launch").map(p=>{const c=JSON.parse(p.config),L=(Array.isArray(c.locations)?c.locations:String(c.locations||"").split(",")).filter(Boolean);return`<div class="card pc"><b>${esc(p.name)}</b>${offerOf(c.offer_id)?`<div>${offerBadge(offerOf(c.offer_id))}</div>`:""}
   <div class="meta"><span class="tag t-acc">${c.mode}</span><span class="tag t-acc">$${c.budget}${c.budget_mode=="BUDGET_MODE_DYNAMIC_DAILY_BUDGET"?" dynamic":"/day"}</span><span class="tag t-acc">${c.adGroupCount} ad groups</span>${L.slice(0,3).map(id=>`<span class="tag t-acc">${esc(cname(id))}</span>`).join("")}${L.length>3?`<span class="tag t-acc">+${L.length-3}</span>`:""}</div>
   <span class="mute" style="font-size:12px;word-break:break-all">Card ${esc((S.cards.find(k=>k.id==c.card_id)||{}).name||c.card_image_id||"none")} · ${esc(c.landing_url||"no lander")}</span>
   <div class="act"><button class="btn p" data-use="${p.id}">Use</button><button class="btn" data-edit="${p.id}">Edit</button><button class="btn" data-dup="${p.id}">Duplicate</button><button class="btn" data-del="${p.id}" style="margin-left:auto;color:var(--bad)">Delete</button></div></div>`}).join("")||'<div class="card empty" style="grid-column:1/-1">No presets yet. Create one with New preset.</div>'}</div>
+  <h4 style="margin:30px 0 4px">Offers</h4><p class="hint" style="margin-bottom:12px">Name and logo for each offer. Pick one inside a preset to see ROAS per offer.</p>
+  <div class="pgrid">${(S.offers||[]).map(o=>`<div class="card pc" style="flex-direction:row;align-items:center;gap:12px">${offerBadge(o,36)}<button class="btn" data-odel="${o.id}" style="margin-left:auto;color:var(--bad)">Delete</button></div>`).join("")}
+  <label class="card pc" style="align-items:center;justify-content:center;min-height:64px;cursor:pointer;border-style:dashed;text-align:center"><input type="file" id="of" accept="image/*" hidden><b>+ Add offer (choose logo)</b></label>
+  <button class="card pc" id="onl" style="align-items:center;justify-content:center;min-height:64px;cursor:pointer;border-style:dashed;color:inherit;font:inherit"><span class="mute">+ Add offer without logo</span></button></div>
   <h4 style="margin:30px 0 4px">Pop-up cards</h4><p class="hint" style="margin-bottom:12px">Upload once, then pick a card inside a preset. Launchpad adds it to each ad account automatically.</p>
   <div class="pgrid">${S.cards.map(k=>`<div class="card pc"><img src="${k.src}" style="width:100%;height:150px;object-fit:contain;background:#0b0714;border-radius:10px"><b>${esc(k.name)}</b><div class="act"><button class="btn" data-cdel="${k.id}" style="margin-left:auto;color:var(--bad)">Delete</button></div></div>`).join("")}
   <label class="card pc" style="align-items:center;justify-content:center;min-height:150px;cursor:pointer;border-style:dashed;text-align:center"><input type="file" id="cf" accept="image/png,image/jpeg" hidden><b>+ Upload card</b><span class="mute" style="font-size:12px">PNG or JPG, up to 2 MB</span></label></div>`;
+  const addOffer=async f=>{const name=await ask("Offer name",f?f.name.replace(/\.[^.]+$/,""):"");if(!name)return;try{const logo=f?await shrink(f):"";await api("/api/offers",{method:"POST",body:{name,logo}});toast("Offer added");VIEW.presets()}catch(er){toast(er.message,1)}};
+  $("#of").onchange=e=>{const f=e.target.files[0];if(f)addOffer(f)};$("#onl").onclick=()=>addOffer(null);
   $("#cf").onchange=async e=>{const f=e.target.files[0];if(!f)return;if(f.size>2e6){toast("Image is over 2 MB",1);return}
     const name=await ask("Name for this card",f.name.replace(/\.[^.]+$/,""));if(!name)return;
     const data=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(",")[1]);fr.readAsDataURL(f)});
     try{await api("/api/cards",{method:"POST",body:{name,mime:f.type,data}});toast("Card uploaded");VIEW.presets()}catch(er){toast(er.message,1)}};
   $("#npb").onclick=()=>{S.presetId=null;S.form={...DEF}};
-  $("#view").onclick=async e=>{const u=e.target.dataset.use,d=e.target.dataset.dup,x=e.target.dataset.del,ed=e.target.dataset.edit,cd=e.target.dataset.cdel;
+  $("#view").onclick=async e=>{const u=e.target.dataset.use,d=e.target.dataset.dup,x=e.target.dataset.del,ed=e.target.dataset.edit,cd=e.target.dataset.cdel,od=e.target.dataset.odel;
+    if(od){if(!await yes("Delete this offer? Presets using it will have no offer, and its past ROAS stays in the data."))return;await api("/api/offers/"+od,{method:"DELETE"});toast("Offer deleted");VIEW.presets();return}
     if(cd){if(!await yes("Delete this card? Presets using it will launch without a card."))return;await api("/api/cards/"+cd,{method:"DELETE"});toast("Card deleted");VIEW.presets();return}
     if(ed){S.presetId=ed;S.form={...DEF,...JSON.parse(S.presets.find(p=>p.id==ed).config)};location.hash="#/editpreset"}
     if(u){S.presetId=u;S.form={...DEF,...JSON.parse(S.presets.find(p=>p.id==u).config)};location.hash="#/launch"}
@@ -423,15 +435,16 @@ VIEW.accounts=async function(){
 
 /* ---------- ROAS ---------- */
 VIEW.roas=async function(){
+  await loadOffers();
   const from=rq("range"),by=S.by;
   await swr([`/api/roas?by=${by}&${from}`,`/api/overview?${from}`],(rows,ov)=>{
   const sp=ov.daily.reduce((a,d)=>a+d.spend,0),rv=ov.daily.reduce((a,d)=>a+d.revenue,0),ro=sp?rv/sp:0;
-  const G=[["creative","Spark"],["ad_account","Ad account"],["campaign","Campaign"],["adgroup","Ad group"]],nm=nameOf();
+  const G=[["offer","Offer"],["creative","Spark"],["ad_account","Ad account"],["campaign","Campaign"],["adgroup","Ad group"]],nm=nameOf();
   $("#view").innerHTML=`<div class="bar-row">${rangeChips()}</div>
   <div class="tiles"><div class="card tile"><span>Spend</span><b>${money(sp)}</b></div><div class="card tile"><span>Revenue</span><b>${money(rv)}</b></div><div class="card tile"><span>Profit</span><b style="color:${roasCol(ro)}">${money(rv-sp)}</b></div><div class="card tile"><span>ROAS</span><b style="color:${roasCol(ro)}">${ro.toFixed(2)}x</b></div></div>
   <div class="card pad" style="margin-top:14px"><div id="ch"></div></div>
   <div class="bar-row" style="margin-top:16px"><div class="chips">${G.map(([k,l])=>`<span class="chip ${k==by?"on":""}" data-by="${k}">By ${l.toLowerCase()}</span>`).join("")}</div><span class="sp"></span>${sortChips()}</div>`+
-  statTable(sorter(rows),G.find(g=>g[0]==by)[1],r=>by=="ad_account"?`${esc(nm[r.key]||r.key)} <span class="mute mono" style="font-size:11px">${r.key}</span>`:`<span class="mono">${esc(r.key)}</span>`);
+  statTable(sorter(rows),G.find(g=>g[0]==by)[1],r=>by=="offer"?(offerOf(r.key)?offerBadge(offerOf(r.key)):`<span class="mute">Deleted offer</span>`):by=="ad_account"?`${esc(nm[r.key]||r.key)} <span class="mute mono" style="font-size:11px">${r.key}</span>`:`<span class="mono">${esc(r.key)}</span>`);
   chart($("#ch"),ov.daily);
   $("#view").onclick=e=>{const b=e.target.closest("[data-by]");if(b){S.by=b.dataset.by;VIEW.roas();return}const r=e.target.closest("[data-range]"),s=e.target.closest("[data-sort]");if(r){S.range=+r.dataset.range;VIEW.roas()}if(s){S.sort=s.dataset.sort;VIEW.roas()}}})};
 
