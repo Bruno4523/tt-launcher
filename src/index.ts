@@ -470,7 +470,7 @@ async function refreshStatuses(env: Env, force = false) {
     for (let i = 0; i < list.length; i += 20) {
       const chunk = list.slice(i, i + 20);
       const apply = async (ids: string[]) => {
-        const d = await tt(env, bc, "/advertiser/info/", undefined, { advertiser_ids: ids, fields: ["name", "status", "balance", "currency"] });
+        const d = await tt(env, bc, "/advertiser/info/", undefined, { advertiser_ids: ids, fields: ["advertiser_id", "name", "status", "balance", "currency"] });
         const seen = new Set<string>();
         for (const a of d.list ?? d ?? []) {
           const id = String(a.advertiser_id); seen.add(id);
