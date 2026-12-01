@@ -297,9 +297,10 @@ async function launchOne(env: Env, m: any) {
     const cbo = cfg.mode === "CBO";
     const dyn = cfg.budget_mode === "BUDGET_MODE_DYNAMIC_DAILY_BUDGET";
     const bm = dyn ? "BUDGET_MODE_DYNAMIC_DAILY_BUDGET" : "BUDGET_MODE_DAY";
-    const camp = await tt(env, cfg.bc, "/smart_plus/campaign/create/", {
+    const man = cfg.campaign_type === "MANUAL";
+    const camp = await tt(env, cfg.bc, man ? "/campaign/create/" : "/smart_plus/campaign/create/", {
       advertiser_id: adv, request_id: rid(), campaign_name: `${cfg.name || "C"}_${code.replace(/[^\w]/g, "").slice(0, 8)}_${now() % 1e5}`,
-      objective_type: cfg.objective || "WEB_CONVERSIONS", sales_destination: "WEBSITE",
+      objective_type: cfg.objective || "WEB_CONVERSIONS", ...(man ? {} : { sales_destination: "WEBSITE" }),
       budget_optimize_on: cbo, budget_mode: cbo ? bm : "BUDGET_MODE_INFINITE", ...(cbo ? { budget: cfg.budget } : {}),
     });
     await env.DB.prepare("UPDATE launches SET campaign_id=? WHERE id=?").bind(String(camp.campaign_id), launchId).run();
@@ -309,11 +310,11 @@ async function launchOne(env: Env, m: any) {
     const sig = await sign(env, cfg.landing_url);
     for (let i = 0; i < n; i++) {
       step = `ad group ${i + 1}/${n}`;
-      const ag = await tt(env, cfg.bc, "/smart_plus/adgroup/create/", {
+      const ag = await tt(env, cfg.bc, man ? "/adgroup/create/" : "/smart_plus/adgroup/create/", {
         advertiser_id: adv, request_id: rid(), campaign_id: camp.campaign_id, adgroup_name: `AG${i + 1}_${code.replace(/[^\w]/g, "").slice(0, 8)}`,
         promotion_type: "WEBSITE", optimization_goal: cfg.optimization_goal || "CONVERT", ...(cfg.pixel_id ? { pixel_id: +cfg.pixel_id } : {}), ...(cfg.optimization_event ? { optimization_event: cfg.optimization_event } : {}),
-        bid_type: cfg.bid ? "BID_TYPE_CUSTOM" : "BID_TYPE_NO_BID", ...(cfg.bid ? { conversion_bid_price: +cfg.bid } : {}), billing_event: "OCPM",
-        targeting_spec: { targeting_optimization_mode: "MANUAL", location_ids: cfg.locations, age_groups: cfg.age_groups, gender: cfg.gender || "GENDER_UNLIMITED" },
+        bid_type: cfg.bid ? "BID_TYPE_CUSTOM" : "BID_TYPE_NO_BID", ...(cfg.bid ? { conversion_bid_price: +cfg.bid } : {}), billing_event: man && (cfg.optimization_goal || "CONVERT") === "CLICK" ? "CPC" : "OCPM",
+        ...(man ? { location_ids: cfg.locations, age_groups: cfg.age_groups, gender: cfg.gender || "GENDER_UNLIMITED" } : { targeting_spec: { targeting_optimization_mode: "MANUAL", location_ids: cfg.locations, age_groups: cfg.age_groups, gender: cfg.gender || "GENDER_UNLIMITED" } }),
         placement_type: "PLACEMENT_TYPE_NORMAL", placements: cfg.placements ?? ["PLACEMENT_TIKTOK"],
         schedule_type: dyn ? "SCHEDULE_FROM_NOW" : "SCHEDULE_START_END", schedule_start_time: start, ...(dyn ? {} : { schedule_end_time: end }),
         ...(cbo ? {} : { budget_mode: bm, budget: cfg.budget }),
@@ -321,7 +322,10 @@ async function launchOne(env: Env, m: any) {
       step = `ad ${i + 1}/${n}`;
       // static values in the click URL: attribution never depends on TikTok macros except the ad id
       const track = `${env.TRACKER_URL}/click?adv=${adv}&c=${camp.campaign_id}&g=${ag.adgroup_id}&s=${encodeURIComponent(code)}&v=${sp.itemId}&a=__CID__&p=${encodeURIComponent(cfg.clickid_param || "sub1")}&o=${encodeURIComponent(cfg.offer_id || "")}&to=${encodeURIComponent(cfg.landing_url)}&sig=${sig}`;
-      const ad = await tt(env, cfg.bc, "/smart_plus/ad/create/", {
+      const ad = man ? await tt(env, cfg.bc, "/ad/create/", {
+        advertiser_id: adv, adgroup_id: ag.adgroup_id,
+        creatives: [{ ad_name: `${code.replace(/[^\w]/g, "").slice(0, 8)}_${i + 1}`, ad_format: "SINGLE_VIDEO", tiktok_item_id: sp.itemId, identity_type: cfg.identity_type || "AUTH_CODE", identity_id: identityId, call_to_action: cfg.cta || "LEARN_MORE", landing_page_url: track, ...(cardImg ? { end_card_id: cardImg } : {}) }],
+      }) : await tt(env, cfg.bc, "/smart_plus/ad/create/", {
         advertiser_id: adv, adgroup_id: ag.adgroup_id, ad_name: `${code.replace(/[^\w]/g, "").slice(0, 8)}_${i + 1}`,
         creative_list: [{ creative_info: { ad_format: "SINGLE_VIDEO", tiktok_item_id: sp.itemId, identity_type: cfg.identity_type || "AUTH_CODE", identity_id: identityId } }],
         call_to_action_list: [{ call_to_action: cfg.cta || "LEARN_MORE" }],
@@ -329,7 +333,7 @@ async function launchOne(env: Env, m: any) {
         ...(cardImg ? { end_card_id: cardImg } : {}), // VERIFY: field for your pop-up card
       });
       await env.DB.prepare("INSERT OR REPLACE INTO ads (ad_id,adgroup_id,campaign_id,advertiser_id,spark_code,item_id,status,created_at,offer_id) VALUES (?,?,?,?,?,?,?,?,?)")
-        .bind(String(ad.smart_plus_ad_id ?? ad.ad_id ?? ""), String(ag.adgroup_id), String(camp.campaign_id), adv, code, sp.itemId, "ACTIVE", now(), cfg.offer_id || null).run();
+        .bind(String(ad.smart_plus_ad_id ?? ad.ad_id ?? ad.ad_ids?.[0] ?? ad.creatives?.[0]?.ad_id ?? ""), String(ag.adgroup_id), String(camp.campaign_id), adv, code, sp.itemId, "ACTIVE", now(), cfg.offer_id || null).run();
     }
     await env.DB.prepare("UPDATE launches SET status='done' WHERE id=?").bind(launchId).run();
   } catch (e: any) {
