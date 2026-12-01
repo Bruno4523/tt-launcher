@@ -311,7 +311,7 @@ async function launchOne(env: Env, m: any) {
       step = `ad group ${i + 1}/${n}`;
       const ag = await tt(env, cfg.bc, "/smart_plus/adgroup/create/", {
         advertiser_id: adv, request_id: rid(), campaign_id: camp.campaign_id, adgroup_name: `AG${i + 1}_${code.replace(/[^\w]/g, "").slice(0, 8)}`,
-        promotion_type: "WEBSITE", optimization_goal: cfg.optimization_goal || "CONVERT", pixel_id: cfg.pixel_id, optimization_event: cfg.optimization_event,
+        promotion_type: "WEBSITE", optimization_goal: cfg.optimization_goal || "CONVERT", ...(cfg.pixel_id ? { pixel_id: +cfg.pixel_id } : {}), ...(cfg.optimization_event ? { optimization_event: cfg.optimization_event } : {}),
         bid_type: cfg.bid ? "BID_TYPE_CUSTOM" : "BID_TYPE_NO_BID", ...(cfg.bid ? { conversion_bid_price: +cfg.bid } : {}), billing_event: "OCPM",
         targeting_spec: { targeting_optimization_mode: "MANUAL", location_ids: cfg.locations, age_groups: cfg.age_groups, gender: cfg.gender || "GENDER_UNLIMITED" },
         placement_type: "PLACEMENT_TYPE_NORMAL", placements: cfg.placements ?? ["PLACEMENT_TIKTOK"],
@@ -333,6 +333,7 @@ async function launchOne(env: Env, m: any) {
     }
     await env.DB.prepare("UPDATE launches SET status='done' WHERE id=?").bind(launchId).run();
   } catch (e: any) {
+    try { const l = await env.DB.prepare("SELECT campaign_id FROM launches WHERE id=?").bind(launchId).first<any>(); const n2 = await env.DB.prepare("SELECT COUNT(*) n FROM ads WHERE campaign_id=?").bind(String(l?.campaign_id ?? "")).first<any>(); if (l?.campaign_id && !n2?.n) await tt(env, cfg.bc, "/campaign/status/update/", { advertiser_id: adv, campaign_ids: [String(l.campaign_id)], operation_status: "DELETE" }); } catch {}
     await env.DB.prepare("UPDATE launches SET status='error', error=? WHERE id=?").bind(`[${step}] ${e.message}`, launchId).run();
   }
 }
