@@ -275,7 +275,10 @@ app.get("/api/launches", async (c) => c.json((await c.env.DB.prepare("SELECT * F
 async function resolveSpark(env: Env, bc: string, adv: string, code: string) {
   const info = async () => tt(env, bc, "/tt_video/info/", undefined, { advertiser_id: adv, auth_code: code }); // VERIFY
   let d: any;
-  try { d = await info(); } catch { await tt(env, bc, "/tt_video/authorize/", { advertiser_id: adv, auth_code: code }); d = await info(); }
+  let azErr = "";
+  try { await tt(env, bc, "/tt_video/authorize/", { advertiser_id: adv, auth_code: code }); } catch (e: any) { azErr = String(e.message).slice(0, 160); }
+  try { d = await info(); } catch (e: any) { throw new Error("Spark info failed" + (azErr ? " (authorize: " + azErr + ")" : "") + ": " + e.message); }
+  if (d && azErr) d._authorize_error = azErr;
   const itemId = d?.video_info?.item_id ?? d?.item_info?.item_id ?? d?.item_id;
   if (!itemId) throw new Error("Spark code did not return a post (item_id). Check the code and the account.");
   return { itemId: String(itemId), identityId: d?.user_info?.identity_id ?? d?.identity_info?.identity_id, raw: d };
