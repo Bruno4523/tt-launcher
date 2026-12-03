@@ -313,7 +313,8 @@ async function launchOne(env: Env, m: any) {
     const cbo = cfg.mode === "CBO";
     const dyn = cfg.budget_mode === "BUDGET_MODE_DYNAMIC_DAILY_BUDGET";
     const bm = dyn ? "BUDGET_MODE_DYNAMIC_DAILY_BUDGET" : "BUDGET_MODE_DAY";
-    const man = cfg.campaign_type === "MANUAL";
+    const inst = cfg.destination === "INSTANT";
+    const man = cfg.campaign_type === "MANUAL" && !inst;
     const camp = await tt(env, cfg.bc, man ? "/campaign/create/" : "/smart_plus/campaign/create/", {
       advertiser_id: adv, request_id: rid(), campaign_name: `${cfg.name || "C"}_${code.replace(/[^\w]/g, "").slice(0, 8)}_${now() % 1e5}`,
       objective_type: cfg.objective || "WEB_CONVERSIONS", ...(man ? {} : { sales_destination: "WEBSITE" }),
@@ -322,6 +323,7 @@ async function launchOne(env: Env, m: any) {
     await env.DB.prepare("UPDATE launches SET campaign_id=? WHERE id=?").bind(String(camp.campaign_id), launchId).run();
 
     const tgt = (cfg.bid_strategy ? cfg.bid_strategy === "TARGET" : !!cfg.bid) && +cfg.bid > 0;
+    if (inst && !cfg.page_id) throw new Error("Instant Page ID is empty. Create the page in Ads Manager for this account and paste its ID in the preset.");
     const n = Math.max(1, +cfg.adGroupCount || 1);
     const start = utc(now() - 60_000), end = utc(now() + (+cfg.runDays || 365) * 864e5);
     const sig = await sign(env, cfg.landing_url);
@@ -329,7 +331,7 @@ async function launchOne(env: Env, m: any) {
       step = `ad group ${i + 1}/${n}`;
       const ag = await tt(env, cfg.bc, man ? "/adgroup/create/" : "/smart_plus/adgroup/create/", {
         advertiser_id: adv, request_id: rid(), campaign_id: camp.campaign_id, adgroup_name: `AG${i + 1}_${code.replace(/[^\w]/g, "").slice(0, 8)}`,
-        promotion_type: "WEBSITE", optimization_goal: cfg.optimization_goal || "CONVERT", ...(cfg.pixel_id ? { pixel_id: +cfg.pixel_id } : {}), ...(cfg.optimization_event ? { optimization_event: cfg.optimization_event } : {}),
+        promotion_type: "WEBSITE", optimization_goal: cfg.optimization_goal || "CONVERT", ...(inst ? { promotion_website_type: "TIKTOK_NATIVE_PAGE", optimization_goal: "CONVERT", optimization_event: "BUTTON" } : {}), ...(cfg.pixel_id ? { pixel_id: +cfg.pixel_id } : {}), ...(!inst && cfg.optimization_event ? { optimization_event: cfg.optimization_event } : {}),
         ...(tgt ? { bid_type: "BID_TYPE_CUSTOM", ...(man && (cfg.optimization_goal || "CONVERT") === "CLICK" ? { bid_price: +cfg.bid } : { conversion_bid_price: +cfg.bid }) } : { bid_type: "BID_TYPE_NO_BID" }), billing_event: man && (cfg.optimization_goal || "CONVERT") === "CLICK" ? "CPC" : "OCPM",
         ...(man ? { location_ids: cfg.locations, age_groups: cfg.age_groups, gender: cfg.gender || "GENDER_UNLIMITED" } : { targeting_spec: { targeting_optimization_mode: "MANUAL", location_ids: cfg.locations, age_groups: cfg.age_groups, gender: cfg.gender || "GENDER_UNLIMITED" } }),
         placement_type: "PLACEMENT_TYPE_NORMAL", placements: cfg.placements ?? ["PLACEMENT_TIKTOK"],
@@ -345,9 +347,9 @@ async function launchOne(env: Env, m: any) {
       }) : await tt(env, cfg.bc, "/smart_plus/ad/create/", {
         advertiser_id: adv, adgroup_id: ag.adgroup_id, ad_name: `${code.replace(/[^\w]/g, "").slice(0, 8)}_${i + 1}`,
         creative_list: [{ creative_info: { ad_format: "SINGLE_VIDEO", tiktok_item_id: sp.itemId, identity_type: cfg.identity_type || "AUTH_CODE", identity_id: identityId } }],
-        call_to_action_list: [{ call_to_action: cfg.cta || "LEARN_MORE" }],
-        landing_page_url_list: [{ landing_page_url: track }],
-        ...(cardImg ? { end_card_id: cardImg } : {}), // VERIFY: field for your pop-up card
+        ...(inst
+          ? { page_list: [{ page_id: String(cfg.page_id || "") }] } // Instant Page: the button URL lives in the page itself
+          : { call_to_action_list: [{ call_to_action: cfg.cta || "LEARN_MORE" }], landing_page_url_list: [{ landing_page_url: track }], ...(cardImg ? { end_card_id: cardImg } : {}) }), // VERIFY: field for your pop-up card
       });
       await env.DB.prepare("INSERT OR REPLACE INTO ads (ad_id,adgroup_id,campaign_id,advertiser_id,spark_code,item_id,status,created_at,offer_id) VALUES (?,?,?,?,?,?,?,?,?)")
         .bind(String(ad.smart_plus_ad_id ?? ad.ad_id ?? ad.ad_ids?.[0] ?? ad.creatives?.[0]?.ad_id ?? ""), String(ag.adgroup_id), String(camp.campaign_id), adv, code, sp.itemId, "ACTIVE", now(), cfg.offer_id || null).run();
@@ -366,6 +368,18 @@ app.get("/click", async (c) => {
   let dest: URL; try { dest = new URL(q.to); if (!/^https?:$/.test(dest.protocol)) throw 0; } catch { return c.text("bad url", 400); }
   const id = crypto.randomUUID().replace(/-/g, "");
   dest.searchParams.set(q.p || "sub1", id);
+  const bad = (v?: string) => !v || /^__.*__$/.test(v) || /^\{.*\}$/.test(v); // unreplaced TikTok macro
+  if (bad(q.s) && (!bad(q.g) || !bad(q.a))) { // Instant Page button: look the ad up by ad group (one Spark per ad group) or ad id
+    const r = !bad(q.g)
+      ? await c.env.DB.prepare("SELECT ad_id,advertiser_id,campaign_id,adgroup_id,spark_code,item_id,offer_id FROM ads WHERE adgroup_id=?").bind(q.g).first<any>()
+      : await c.env.DB.prepare("SELECT ad_id,advertiser_id,campaign_id,adgroup_id,spark_code,item_id,offer_id FROM ads WHERE ad_id=?").bind(q.a).first<any>();
+    if (r) { q.adv = r.advertiser_id; q.c = r.campaign_id; q.g = r.adgroup_id; q.a = r.ad_id; q.s = r.spark_code; q.v = r.item_id; q.o = r.offer_id ?? ""; }
+  }
+  if (bad(q.s) && !bad(q.adv)) { // macros not filled: one active Spark per account, so the account's latest ad identifies it
+    const r = await c.env.DB.prepare("SELECT ad_id,campaign_id,adgroup_id,spark_code,item_id,offer_id FROM ads WHERE advertiser_id=? ORDER BY created_at DESC LIMIT 1").bind(q.adv).first<any>();
+    if (r) { q.c = r.campaign_id; q.g = r.adgroup_id; q.a = r.ad_id; q.s = r.spark_code; q.v = r.item_id; q.o = r.offer_id ?? ""; }
+  }
+  for (const k of ["adv", "c", "g", "a", "s", "v"]) if (bad(q[k])) q[k] = "";
   c.executionCtx.waitUntil(c.env.DB.prepare("INSERT INTO clicks (click_id,advertiser_id,campaign_id,adgroup_id,ad_id,spark_code,item_id,ts,offer_id) VALUES (?,?,?,?,?,?,?,?,?)").bind(id, q.adv ?? null, q.c ?? null, q.g ?? null, q.a ?? null, q.s ?? null, q.v ?? null, now(), q.o || null).run());
   return c.redirect(dest.toString(), 302);
 });
@@ -444,6 +458,13 @@ app.post("/api/spark-name", async (c) => {
   return c.json({ ok: true });
 });
 
+// The URL to paste into the Instant Page button (one per lander; the ad id macro lets /click find the Spark)
+app.get("/api/click-url", async (c) => {
+  const to = c.req.query("to") ?? "", p = c.req.query("p") || "sub1", adv = (c.req.query("adv") ?? "").replace(/\D/g, "");
+  try { new URL(to); } catch { return c.json({ error: "Enter the lander URL first" }, 400); }
+  return c.json({ url: `${c.env.TRACKER_URL}/click?${adv ? `adv=${adv}&` : ""}g=__AID__&a=__CID__&c=__CAMPAIGN_ID__&p=${encodeURIComponent(p)}&to=${encodeURIComponent(to)}&sig=${await sign(c.env, to)}` });
+});
+
 // Diagnostic: read what TikTok stored for a campaign (all ad groups and ads), to copy field names from a hand-made ad
 app.get("/api/inspect", async (c) => {
   const adv = c.req.query("adv") ?? "", q = c.req.query("campaign") ?? "";
@@ -453,6 +474,12 @@ app.get("/api/inspect", async (c) => {
   const flt = q ? { filtering: JSON.stringify({ campaign_ids: [q] }) } : {};
   for (const [k, path] of [["campaigns", "/campaign/get/"], ["adgroups", "/adgroup/get/"], ["ads", "/ad/get/"], ["smart_ads", "/smart_plus/ad/get/"], ["smart_adgroups", "/smart_plus/adgroup/get/"], ["pages", "/page/get/"], ["pixels", "/pixel/list/"]] as const) {
     try { out[k] = await tt(c.env, a.bc_key, path, undefined, { advertiser_id: adv, page_size: 20, ...(q && !/^(pages|pixels)$/.test(k) ? { filtering: { campaign_ids: [q] } } : {}) }); } catch (e: any) { out[k] = "error: " + e.message; }
+  }
+  if (c.req.query("probe")) { // which page-creation paths exist? A call with no data only reveals "not found" or "missing params"
+    out.probe = {};
+    for (const path of ["/page/create/", "/page/add/", "/page/save/", "/page/publish/", "/page/update/", "/page/duplicate/", "/page/copy/", "/page/template/get/", "/page/library/get/"]) {
+      try { out.probe[path] = await tt(c.env, a.bc_key, path, { advertiser_id: adv }); } catch (e: any) { out.probe[path] = String(e.message).slice(0, 200); }
+    }
   }
   return c.json(out);
 });
