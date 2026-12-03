@@ -451,8 +451,8 @@ app.get("/api/inspect", async (c) => {
   if (!a) return c.json({ error: "unknown advertiser" }, 404);
   const out: any = {};
   const flt = q ? { filtering: JSON.stringify({ campaign_ids: [q] }) } : {};
-  for (const [k, path] of [["campaigns", "/campaign/get/"], ["adgroups", "/adgroup/get/"], ["ads", "/ad/get/"], ["smart_ads", "/smart_plus/ad/get/"], ["smart_adgroups", "/smart_plus/adgroup/get/"]] as const) {
-    try { out[k] = await tt(c.env, a.bc_key, path, undefined, { advertiser_id: adv, page_size: 20, ...(q ? { filtering: { campaign_ids: [q] } } : {}) }); } catch (e: any) { out[k] = "error: " + e.message; }
+  for (const [k, path] of [["campaigns", "/campaign/get/"], ["adgroups", "/adgroup/get/"], ["ads", "/ad/get/"], ["smart_ads", "/smart_plus/ad/get/"], ["smart_adgroups", "/smart_plus/adgroup/get/"], ["pages", "/page/get/"], ["pixels", "/pixel/list/"]] as const) {
+    try { out[k] = await tt(c.env, a.bc_key, path, undefined, { advertiser_id: adv, page_size: 20, ...(q && !/^(pages|pixels)$/.test(k) ? { filtering: { campaign_ids: [q] } } : {}) }); } catch (e: any) { out[k] = "error: " + e.message; }
   }
   return c.json(out);
 });
