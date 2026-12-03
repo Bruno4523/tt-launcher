@@ -323,7 +323,6 @@ async function launchOne(env: Env, m: any) {
     await env.DB.prepare("UPDATE launches SET campaign_id=? WHERE id=?").bind(String(camp.campaign_id), launchId).run();
 
     const tgt = (cfg.bid_strategy ? cfg.bid_strategy === "TARGET" : !!cfg.bid) && +cfg.bid > 0;
-    if (inst && !cfg.page_id) throw new Error("Instant Page ID is empty. Create the page in Ads Manager for this account and paste its ID in the preset.");
     const n = Math.max(1, +cfg.adGroupCount || 1);
     const start = utc(now() - 60_000), end = utc(now() + (+cfg.runDays || 365) * 864e5);
     const sig = await sign(env, cfg.landing_url);
@@ -347,8 +346,10 @@ async function launchOne(env: Env, m: any) {
       }) : await tt(env, cfg.bc, "/smart_plus/ad/create/", {
         advertiser_id: adv, adgroup_id: ag.adgroup_id, ad_name: `${code.replace(/[^\w]/g, "").slice(0, 8)}_${i + 1}`,
         creative_list: [{ creative_info: { ad_format: "SINGLE_VIDEO", tiktok_item_id: sp.itemId, identity_type: cfg.identity_type || "AUTH_CODE", identity_id: identityId } }],
-        ...(inst
-          ? { page_list: [{ page_id: String(cfg.page_id || "") }] } // Instant Page: the button URL lives in the page itself
+        ...(inst && cfg.page_id
+          ? { page_list: [{ page_id: String(cfg.page_id) }] } // Instant Page chosen by ID: the button URL lives in the page itself
+          : inst // TEST: no page ID, send the lander (with tracking) and the button text and let TikTok say what it needs
+          ? { call_to_action_list: [{ call_to_action: cfg.cta || "LEARN_MORE" }], landing_page_url_list: [{ landing_page_url: track }] }
           : { call_to_action_list: [{ call_to_action: cfg.cta || "LEARN_MORE" }], landing_page_url_list: [{ landing_page_url: track }], ...(cardImg ? { end_card_id: cardImg } : {}) }), // VERIFY: field for your pop-up card
       });
       await env.DB.prepare("INSERT OR REPLACE INTO ads (ad_id,adgroup_id,campaign_id,advertiser_id,spark_code,item_id,status,created_at,offer_id) VALUES (?,?,?,?,?,?,?,?,?)")
