@@ -474,7 +474,15 @@ app.get("/api/inspect", async (c) => {
   const out: any = {};
   const flt = q ? { filtering: JSON.stringify({ campaign_ids: [q] }) } : {};
   for (const [k, path] of [["campaigns", "/campaign/get/"], ["adgroups", "/adgroup/get/"], ["ads", "/ad/get/"], ["smart_ads", "/smart_plus/ad/get/"], ["smart_adgroups", "/smart_plus/adgroup/get/"], ["pages", "/page/get/"], ["pixels", "/pixel/list/"]] as const) {
-    try { out[k] = await tt(c.env, a.bc_key, path, undefined, { advertiser_id: adv, page_size: 20, ...(q && !/^(pages|pixels)$/.test(k) ? { filtering: { campaign_ids: [q] } } : {}) }); } catch (e: any) { out[k] = "error: " + e.message; }
+    try { out[k] = await tt(c.env, a.bc_key, path, undefined, { advertiser_id: adv, page_size: 20, ...(k === "pages" ? { business_type: "TIKTOK_INSTANT_PAGE" } : {}), ...(q && !/^(pages|pixels)$/.test(k) ? { filtering: { campaign_ids: [q] } } : {}) }); } catch (e: any) { out[k] = "error: " + e.message; }
+  }
+  if (c.req.query("allpages")) { // does a page show up in other accounts of the same BC? (BC-level sharing test)
+    out.allpages = {};
+    const accs = (await c.env.DB.prepare("SELECT advertiser_id FROM accounts WHERE bc_key=?").bind(a.bc_key).all()).results as any[];
+    for (const x of accs.slice(0, 40)) {
+      try { const r: any = await tt(c.env, a.bc_key, "/page/get/", undefined, { advertiser_id: x.advertiser_id, business_type: "TIKTOK_INSTANT_PAGE", page_size: 50 }); out.allpages[x.advertiser_id] = (r?.list ?? r?.pages ?? []).map((g: any) => ({ id: g.page_id, title: g.title, status: g.status, urls: g.destination_urls })); }
+      catch (e: any) { out.allpages[x.advertiser_id] = "error: " + String(e.message).slice(0, 120); }
+    }
   }
   if (c.req.query("probe")) { // which page-creation paths exist? A call with no data only reveals "not found" or "missing params"
     out.probe = {};
