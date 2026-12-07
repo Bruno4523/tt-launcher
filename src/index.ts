@@ -342,7 +342,7 @@ async function launchOne(env: Env, m: any) {
       const track = `${env.TRACKER_URL}/click?adv=${adv}&c=${camp.campaign_id}&g=${ag.adgroup_id}&s=${encodeURIComponent(code)}&v=${sp.itemId}&a=__CID__&p=${encodeURIComponent(cfg.clickid_param || "sub1")}&o=${encodeURIComponent(cfg.offer_id || "")}&to=${encodeURIComponent(cfg.landing_url)}&sig=${sig}`;
       let ctaId = "";
       if (inst && cfg.page_id && !man) { // Smart+ + Instant Page: the ad needs a CTA portfolio id of this account (created via API, no Ads Manager)
-        const pf = await tt(env, cfg.bc, "/creative/portfolio/create/", { advertiser_id: adv, creative_portfolio_type: "CTA", portfolio_content: [{ asset_content: cfg.cta || "LEARN_MORE" }] });
+        const pf = await tt(env, cfg.bc, "/creative/portfolio/create/", { advertiser_id: adv, creative_portfolio_type: "CTA", portfolio_content: [{ asset_content: "Apply now", asset_ids: ["201963", "201489"] }] }); // generic TikTok CTA ids ("Apply now"); the Instant Page shows its own button text
         ctaId = String(pf.creative_portfolio_id ?? pf.portfolio_id ?? pf.call_to_action_id ?? "");
       }
       const ad = man ? await tt(env, cfg.bc, "/ad/create/", {
