@@ -346,6 +346,7 @@ async function launchOne(env: Env, m: any) {
       }) : await tt(env, cfg.bc, "/smart_plus/ad/create/", {
         advertiser_id: adv, adgroup_id: ag.adgroup_id, ad_name: `${code.replace(/[^\w]/g, "").slice(0, 8)}_${i + 1}`,
         creative_list: [{ creative_info: { ad_format: "SINGLE_VIDEO", tiktok_item_id: sp.itemId, identity_type: cfg.identity_type || "AUTH_CODE", identity_id: identityId } }],
+        ...((cfg.ad_text || sp.raw?.item_info?.text || sp.raw?.text) ? { ad_text_list: [{ ad_text: String(cfg.ad_text || sp.raw?.item_info?.text || sp.raw?.text).slice(0, 100) }] } : {}),
         ...(inst && cfg.page_id
           ? { page_list: [{ page_id: String(cfg.page_id) }] } // Instant Page chosen by ID: the button URL lives in the page itself
           : inst // TEST: no page ID, send the lander (with tracking) and the button text and let TikTok say what it needs
@@ -464,6 +465,15 @@ app.get("/api/click-url", async (c) => {
   const to = c.req.query("to") ?? "", p = c.req.query("p") || "sub1", adv = (c.req.query("adv") ?? "").replace(/\D/g, "");
   try { new URL(to); } catch { return c.json({ error: "Enter the lander URL first" }, 400); }
   return c.json({ url: `${c.env.TRACKER_URL}/click?${adv ? `adv=${adv}&` : ""}g=__AID__&a=__CID__&c=__CAMPAIGN_ID__&p=${encodeURIComponent(p)}&to=${encodeURIComponent(to)}&sig=${await sign(c.env, to)}` });
+});
+
+// Temporary diagnostic: send one TikTok call for an ad account (restricted paths) to try request shapes without redeploying
+app.post("/api/tt", async (c) => {
+  const { adv, path, body, query } = await c.req.json();
+  if (!/^\/(smart_plus|campaign|adgroup|ad|page|tt_video|identity|pixel)\//.test(String(path))) return c.json({ error: "path not allowed" }, 400);
+  const a = await c.env.DB.prepare("SELECT bc_key FROM accounts WHERE advertiser_id=?").bind(String(adv)).first<any>();
+  if (!a) return c.json({ error: "unknown advertiser" }, 404);
+  try { return c.json({ ok: true, data: await tt(c.env, a.bc_key, path, body ? { advertiser_id: String(adv), ...body } : undefined, body ? undefined : { advertiser_id: String(adv), ...(query || {}) }) }); } catch (e: any) { return c.json({ ok: false, error: String(e.message).slice(0, 500) }); }
 });
 
 // Diagnostic: read what TikTok stored for a campaign (all ad groups and ads), to copy field names from a hand-made ad
