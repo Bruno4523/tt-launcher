@@ -340,15 +340,20 @@ async function launchOne(env: Env, m: any) {
       step = `ad ${i + 1}/${n}`;
       // static values in the click URL: attribution never depends on TikTok macros except the ad id
       const track = `${env.TRACKER_URL}/click?adv=${adv}&c=${camp.campaign_id}&g=${ag.adgroup_id}&s=${encodeURIComponent(code)}&v=${sp.itemId}&a=__CID__&p=${encodeURIComponent(cfg.clickid_param || "sub1")}&o=${encodeURIComponent(cfg.offer_id || "")}&to=${encodeURIComponent(cfg.landing_url)}&sig=${sig}`;
+      let ctaId = "";
+      if (inst && cfg.page_id && !man) { // Smart+ + Instant Page: the ad needs a CTA portfolio id of this account (created via API, no Ads Manager)
+        const pf = await tt(env, cfg.bc, "/creative/portfolio/create/", { advertiser_id: adv, creative_portfolio_type: "CTA", portfolio_content: [{ asset_content: cfg.cta || "LEARN_MORE" }] });
+        ctaId = String(pf.creative_portfolio_id ?? pf.portfolio_id ?? pf.call_to_action_id ?? "");
+      }
       const ad = man ? await tt(env, cfg.bc, "/ad/create/", {
         advertiser_id: adv, adgroup_id: ag.adgroup_id,
         creatives: [{ ad_name: `${code.replace(/[^\w]/g, "").slice(0, 8)}_${i + 1}`, ad_format: "SINGLE_VIDEO", tiktok_item_id: sp.itemId, identity_type: cfg.identity_type || "AUTH_CODE", identity_id: identityId, call_to_action: cfg.cta || "LEARN_MORE", landing_page_url: track, ...(cardImg ? { end_card_id: cardImg } : {}) }],
       }) : await tt(env, cfg.bc, "/smart_plus/ad/create/", {
         advertiser_id: adv, adgroup_id: ag.adgroup_id, ad_name: `${code.replace(/[^\w]/g, "").slice(0, 8)}_${i + 1}`,
         creative_list: [{ creative_info: { ad_format: "SINGLE_VIDEO", tiktok_item_id: sp.itemId, identity_type: cfg.identity_type || "AUTH_CODE", identity_id: identityId } }],
-        ...((cfg.ad_text || sp.raw?.item_info?.text || sp.raw?.text) ? { ad_text_list: [{ ad_text: String(cfg.ad_text || sp.raw?.item_info?.text || sp.raw?.text).slice(0, 100) }] } : {}),
+        ad_text_list: [{ ad_text: String(cfg.ad_text || sp.raw?.item_info?.text || sp.raw?.text || "Learn more").slice(0, 100) }],
         ...(inst && cfg.page_id
-          ? { page_list: [{ page_id: String(cfg.page_id) }] } // Instant Page chosen by ID: the button URL lives in the page itself
+          ? { page_list: [{ page_id: String(cfg.page_id) }], ad_configuration: { call_to_action_id: ctaId } } // Instant Page chosen by ID: the button URL lives in the page itself
           : inst // TEST: no page ID, send the lander (with tracking) and the button text and let TikTok say what it needs
           ? { call_to_action_list: [{ call_to_action: cfg.cta || "LEARN_MORE" }], landing_page_url_list: [{ landing_page_url: track }] }
           : { call_to_action_list: [{ call_to_action: cfg.cta || "LEARN_MORE" }], landing_page_url_list: [{ landing_page_url: track }], ...(cardImg ? { end_card_id: cardImg } : {}) }), // VERIFY: field for your pop-up card
@@ -470,7 +475,7 @@ app.get("/api/click-url", async (c) => {
 // Temporary diagnostic: send one TikTok call for an ad account (restricted paths) to try request shapes without redeploying
 app.post("/api/tt", async (c) => {
   const { adv, path, body, query } = await c.req.json();
-  if (!/^\/(smart_plus|campaign|adgroup|ad|page|tt_video|identity|pixel)\//.test(String(path))) return c.json({ error: "path not allowed" }, 400);
+  if (!/^\/(smart_plus|campaign|adgroup|ad|page|tt_video|identity|pixel|creative)\//.test(String(path))) return c.json({ error: "path not allowed" }, 400);
   const a = await c.env.DB.prepare("SELECT bc_key FROM accounts WHERE advertiser_id=?").bind(String(adv)).first<any>();
   if (!a) return c.json({ error: "unknown advertiser" }, 404);
   try { return c.json({ ok: true, data: await tt(c.env, a.bc_key, path, body ? { advertiser_id: String(adv), ...body } : undefined, body ? undefined : { advertiser_id: String(adv), ...(query || {}) }) }); } catch (e: any) { return c.json({ ok: false, error: String(e.message).slice(0, 500) }); }
