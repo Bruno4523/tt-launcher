@@ -382,6 +382,10 @@ app.get("/click", async (c) => {
       : await c.env.DB.prepare("SELECT ad_id,advertiser_id,campaign_id,adgroup_id,spark_code,item_id,offer_id FROM ads WHERE ad_id=?").bind(q.a).first<any>();
     if (r) { q.adv = r.advertiser_id; q.c = r.campaign_id; q.g = r.adgroup_id; q.a = r.ad_id; q.s = r.spark_code; q.v = r.item_id; q.o = r.offer_id ?? ""; }
   }
+  if (bad(q.s) && !bad(q.c)) { // TikTok fills __CAMPAIGN_ID__ reliably (ad group / ad ids can be temporary review ids): one campaign per account, so the campaign identifies account, Spark and offer
+    const r = await c.env.DB.prepare("SELECT ad_id,advertiser_id,adgroup_id,spark_code,item_id,offer_id FROM ads WHERE campaign_id=? ORDER BY created_at DESC LIMIT 1").bind(q.c).first<any>();
+    if (r) { q.adv = r.advertiser_id; q.g = r.adgroup_id; q.a = r.ad_id; q.s = r.spark_code; q.v = r.item_id; q.o = r.offer_id ?? ""; }
+  }
   if (bad(q.s) && !bad(q.adv)) { // macros not filled: one active Spark per account, so the account's latest ad identifies it
     const r = await c.env.DB.prepare("SELECT ad_id,campaign_id,adgroup_id,spark_code,item_id,offer_id FROM ads WHERE advertiser_id=? ORDER BY created_at DESC LIMIT 1").bind(q.adv).first<any>();
     if (r) { q.c = r.campaign_id; q.g = r.adgroup_id; q.a = r.ad_id; q.s = r.spark_code; q.v = r.item_id; q.o = r.offer_id ?? ""; }
