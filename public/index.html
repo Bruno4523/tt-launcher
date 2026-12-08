@@ -197,6 +197,12 @@ const sortChips=()=>`<div class="chips">${[["spend","Spend"],["roas","ROAS"],["p
 const sorter=rows=>rows.map(r=>({...r,profit:r.revenue-r.spend})).sort((a,b)=>(b[S.sort]||0)-(a[S.sort]||0));
 const sig=r=>r.spend<20?["Testing","t-warn"]:r.roas>=1.5?["Scale","t-ok"]:r.roas>=1?["Hold","t-acc"]:["Cut","t-bad"];
 const nameOf=()=>Object.fromEntries(S.all.map(a=>[a.advertiser_id,a.name]));
+const SN={};async function loadSN(){try{const r=await api("/api/sparks");Object.keys(SN).forEach(k=>delete SN[k]);r.forEach(x=>{if(x.name)SN[x.spark_code]=x.name})}catch{}}
+const runMap=la=>{const m={},n={};[...la].filter(l=>l.status=="done"&&l.campaign_id).sort((a,b)=>a.created_at-b.created_at).forEach(l=>{n[l.spark_code]=(n[l.spark_code]||0)+1;m[l.campaign_id]=n[l.spark_code]});return m};
+const ord=n=>n+(["th","st","nd","rd"][(n%100>10&&n%100<14)?0:(n%10<4?n%10:0)]||"th");
+const runTag=(m,id)=>m[id]>1?` <span class="mute">(${ord(m[id])} run)</span>`:"";
+const shortC=c=>{c=String(c||"");return c?c.replace(/^#/,"").slice(0,8)+"…":"unknown"};
+const spl=c=>SN[c]?`<b>${esc(SN[c])}</b>`:`<span class="code">${esc(shortC(c))}</span>`;
 const stTag=a=>a.status=="active"?"":a.status=="suspended"?`<span class="tag t-bad" title="${esc(a.status_note||a.note||"")}">suspended</span>`:`<span class="tag t-warn" title="${esc(a.status_note||a.note||"")}">error</span>`;
 function bindFilters(redraw){$("#view").onclick=e=>{const r=e.target.closest("[data-range]"),s=e.target.closest("[data-sort]");
   if(r){S[r.dataset.rk||"range"]=+r.dataset.range;redraw()}if(s){S.sort=s.dataset.sort;redraw()}}}
@@ -257,13 +263,13 @@ VIEW.sparks=async function(){
 
 /* ---------- Home ---------- */
 VIEW.home=async function(){
-  const from=rq("range");
+  await loadSN();const from=rq("range");
   await swr([`/api/overview?${from}`,`/api/sparks?${from}`,"/api/launches","/api/appeals"],(ov,spk,la,ap)=>{
   S.fails=ap.filter(a=>a.result!="ok").length;chrome();const cr=inBCsparks(spk);
   const sp=ov.daily.reduce((a,d)=>a+d.spend,0),rv=ov.daily.reduce((a,d)=>a+d.revenue,0),ro=sp?rv/sp:0,need=cr.filter(s=>s.state=="needs_relaunch");
   const top=[...cr].sort((a,b)=>(b.roas||0)-(a.roas||0)).filter(s=>s.spend>0).slice(0,5),bad=cr.filter(r=>r.spend>=20&&r.roas<1).sort((a,b)=>b.spend-a.spend).slice(0,4);
   const nm=nameOf(),feed=[...ap.slice(0,6).map(a=>({ts:a.ts,t:a.result=="ok"?"Appealed":"Appeal failed",c:a.result=="ok"?"t-ok":"t-bad",m:"Ad "+a.ad_id})),
-    ...la.slice(0,8).map(l=>({ts:l.created_at,t:l.status=="done"?"Launched":l.status=="error"?"Launch failed":"Queued",c:l.status=="done"?"t-ok":l.status=="error"?"t-bad":"t-warn",m:(l.spark_code||"")+" → "+(nm[l.advertiser_id]||l.advertiser_id)}))].sort((a,b)=>b.ts-a.ts).slice(0,8);
+    ...la.slice(0,8).map(l=>({ts:l.created_at,t:l.status=="done"?"Launched":l.status=="error"?"Launch failed":"Queued",c:l.status=="done"?"t-ok":l.status=="error"?"t-bad":"t-warn",m:(SN[l.spark_code]||shortC(l.spark_code))+" → "+(nm[l.advertiser_id]||l.advertiser_id)}))].sort((a,b)=>b.ts-a.ts).slice(0,8);
   $("#view").innerHTML=`<div class="bar-row">${rangeChips()}<span class="sp"></span><span class="mute" style="font-size:12px">${ov.clicks} clicks · ${ov.conversions} conversions${ov.clicks?` · ${(ov.conversions/ov.clicks*100).toFixed(1)}% CR`:""}</span></div>
   ${need.length?`<div class="banner"><div class="g"><b>${need.length} Spark${need.length>1?"s":""} need${need.length>1?"":"s"} a new account</b><span>${S.bad} account${S.bad==1?" is":"s are"} suspended or unreachable. Spend and revenue so far are kept.</span></div><a class="btn p" href="#/sparks">Review and relaunch</a></div>`:""}
   <div class="tiles"><div class="card tile"><span>Spend</span><b>${money(sp)}</b><small>${ov.launches_done} launches done</small></div><div class="card tile"><span>Revenue</span><b>${money(rv)}</b><small>from postbacks</small></div>
@@ -283,7 +289,7 @@ VIEW.home=async function(){
 /* ---------- Launch ---------- */
 const codeLines=()=>S.codes.split("\n").map(s=>s.trim()).filter(Boolean).map(l=>{const i=l.indexOf("|");return i<0?[l,""]:[l.slice(0,i).trim(),l.slice(i+1).trim()]});
 const codesArr=()=>codeLines().map(x=>x[0]);
-const sLabel=s=>s.name?`<b>${esc(s.name)}</b><div class="sw mono">${esc(s.spark_code)}</div>`:`<span class="code">${esc(s.spark_code)}</span>`;
+const sLabel=s=>s.name?`<b>${esc(s.name)}</b><div class="sw mono">${esc(s.spark_code)}</div>`:`<span class="code" title="${esc(s.spark_code)}">${esc(shortC(s.spark_code))}</span>`;
 const chosen=()=>S.accts.filter(a=>S.sel.has(a.advertiser_id)&&a.status=="active");
 const cname=id=>S.countries.find(c=>c.id==id)?.name||id;
 function drawCountries(){const el=$("#cc");if(!el)return;const L=S.form.locations||[];
@@ -380,7 +386,7 @@ function runModal(since,accts){const m=$("#modal");m.classList.add("show");const
   const tick=async()=>{const all=await api("/api/launches");const mine=all.filter(l=>l.created_at>=since&&accts.includes(l.advertiser_id)).reverse();
     const done=mine.filter(l=>l.status!="queued").length,tot=accts.length;S.running=Math.max(0,tot-done);chrome();
     $("#mbox").innerHTML=`<div class="mh"><b>Launching… ${done} / ${tot}</b><p>Runs in the background. Every campaign also appears in Launch history.</p></div><div class="prog"><i style="width:${tot?done/tot*100:0}%"></i></div>
-    <div class="mb">${mine.map(l=>`<div class="mr"><span class="tag t ${l.status=="done"?"t-ok":l.status=="error"?"t-bad":"t-warn"}">${l.status=="done"?"success":l.status}</span><span class="mono">${esc(l.spark_code)}</span><span class="mute">→</span><span>${esc(nm[l.advertiser_id]||l.advertiser_id)}</span>${l.error?`<span class="mute" style="font-size:11.5px">${esc(l.error)}</span>`:""}</div>`).join("")||'<div class="empty">Starting…</div>'}</div>
+    <div class="mb">${mine.map(l=>`<div class="mr"><span class="tag t ${l.status=="done"?"t-ok":l.status=="error"?"t-bad":"t-warn"}">${l.status=="done"?"success":l.status}</span><span class="mono">${esc(SN[l.spark_code]||shortC(l.spark_code))}</span><span class="mute">→</span><span>${esc(nm[l.advertiser_id]||l.advertiser_id)}</span>${l.error?`<span class="mute" style="font-size:11.5px">${esc(l.error)}</span>`:""}</div>`).join("")||'<div class="empty">Starting…</div>'}</div>
     <div class="mf"><button class="btn" id="mx">${done<tot?"Hide":"Close"}</button></div>`;
     $("#mx").onclick=()=>{m.classList.remove("show");clearTimeout(S.mp);delete C["/api/launches"];location.hash="#/history"};
     if(done<tot)S.mp=setTimeout(tick,1200)};tick()}
@@ -418,12 +424,12 @@ VIEW.presets=async function(){
 
 /* ---------- Campaigns (with ad groups) / Accounts ---------- */
 VIEW.campaigns=async function(){
-  const from=rq("range");
-  await swr([`/api/campaigns?${from}`],raw=>{
-  const nm=nameOf(),rows=raw.filter(c=>{const x=S.all.find(z=>z.advertiser_id==c.advertiser_id);return !x||inBC(x)});
+  await loadSN();const from=rq("range");
+  await swr([`/api/campaigns?${from}`,"/api/launches"],(raw,la)=>{
+  const RM=runMap(la),nm=nameOf(),rows=raw.filter(c=>{const x=S.all.find(z=>z.advertiser_id==c.advertiser_id);return !x||inBC(x)});
   const draw=()=>{const list=sorter(rows);
     $("#view").innerHTML=`<div class="bar-row">${rangeChips()}${sortChips()}</div><div class="card tw"><table>${THEAD("Campaign",'<th>Account · Spark</th>')}<tbody>${list.map(c=>{const open=S.open.has("c"+c.campaign_id);
-      return`<tr class="clk ${open?"open":""}" data-c="${c.campaign_id}"><td><span class="car">▸</span><span class="mono">${esc(c.campaign_id)}</span><div class="sw">${c.adgroups.length} ad group${c.adgroups.length==1?"":"s"}</div></td><td>${esc(nm[c.advertiser_id]||c.advertiser_id)} <span class="code">${esc(c.spark_code)}</span></td>${tr7(c)}</tr>`+
+      return`<tr class="clk ${open?"open":""}" data-c="${c.campaign_id}"><td><span class="car">▸</span><span class="mono">${esc(c.campaign_id)}</span><div class="sw">${c.adgroups.length} ad group${c.adgroups.length==1?"":"s"}</div></td><td>${esc(nm[c.advertiser_id]||c.advertiser_id)} ${spl(c.spark_code)}${runTag(RM,c.campaign_id)}</td>${tr7(c)}</tr>`+
       (open?sorter(c.adgroups).map(g=>`<tr class="sub"><td colspan="2" class="mono">${esc(g.adgroup_id)}<span class="mute"> · ${g.clicks} clicks · ${g.conversions} conv.</span></td><td class="n">${money(g.spend)}</td><td class="n">${money(g.revenue)}</td><td class="n" style="color:${roasCol(g.roas)}">${money(g.revenue-g.spend)}</td><td class="n" style="color:${roasCol(g.roas)}">${(g.roas||0).toFixed(2)}x</td><td></td></tr>`).join(""):"")}).join("")||'<tr><td colspan="8" class="empty">No campaigns yet.</td></tr>'}</tbody></table></div>${LEGEND}`;
     $("#view").onclick=e=>{const t=e.target.closest("[data-c]");if(t){const k="c"+t.dataset.c;S.open.has(k)?S.open.delete(k):S.open.add(k);draw();return}
       const r=e.target.closest("[data-range]"),s=e.target.closest("[data-sort]");if(r){S.range=+r.dataset.range;VIEW.campaigns()}if(s){S.sort=s.dataset.sort;draw()}}};draw()})};
@@ -451,6 +457,7 @@ VIEW.roas=async function(){
 
 /* ---------- Tracker ---------- */
 VIEW.tracker=async function(){
+  await loadSN();
   const from=rq("range");
   await swr([`/api/overview?${from}`,"/api/events"],(ov,ev)=>{
   const origin=location.protocol=="file:"?"https://your-worker.workers.dev":location.origin,pb=`${origin}/postback?clickid={sub1}&payout={payout}`,nm=nameOf();
@@ -459,15 +466,16 @@ VIEW.tracker=async function(){
   <div class="cols2b"><div class="card pad"><h3>Postback URL</h3><p class="hint">Give this to your affiliate network</p>
     <div class="urlbox"><code>${esc(pb)}</code><button class="btn sm" id="cp">Copy</button></div>
     <ol class="steps"><li>In your network, add a global or offer postback with this URL. If you set a PB_SECRET on the Worker, add <span class="mono">&amp;key=YOUR_SECRET</span>.</li><li>Map <b>{sub1}</b> to the click ID parameter (default sub1) and <b>{payout}</b> to the payout, using your network's macro names.</li><li>Every ad sends clicks through <span class="mono">${esc(origin)}/click</span>. The Spark code, account, campaign and ad group are written into that link when the ad is created, so a conversion always lands on the right Spark, even if the account is later suspended.</li></ol></div>
-  <div class="card pad"><h3>Recent conversions</h3><p class="hint">Latest postbacks received</p>${ev.slice(0,8).map(e=>`<div class="li"><div class="g"><span class="code">${esc(e.spark_code||"unknown")}</span><div class="m">${esc(nm[e.advertiser_id]||e.advertiser_id||"no click match")}</div></div><div style="text-align:right"><b style="color:var(--ok)">${money(e.payout)}</b><div class="m">${ago(e.ts)}</div></div></div>`).join("")||'<div class="empty">No postbacks yet.</div>'}</div></div>`;
+  <div class="card pad"><h3>Recent conversions</h3><p class="hint">Latest postbacks received</p>${ev.slice(0,8).map(e=>`<div class="li"><div class="g">${spl(e.spark_code)}<div class="m">${esc(nm[e.advertiser_id]||e.advertiser_id||"no click match")}</div></div><div style="text-align:right"><b style="color:var(--ok)">${money(e.payout)}</b><div class="m">${ago(e.ts)}</div></div></div>`).join("")||'<div class="empty">No postbacks yet.</div>'}</div></div>`;
   $("#cp").onclick=()=>{navigator.clipboard?.writeText(pb);toast("Postback URL copied")};bindFilters(()=>VIEW.tracker())})};
 
 /* ---------- History / Appeals ---------- */
 VIEW.history=async function(){
-  const nm=nameOf();
+  await loadSN();const nm=nameOf();
   await swr(["/api/launches"],r=>{
+  const RM=runMap(r);
   $("#view").innerHTML=`<div class="card tw"><table><thead><tr><th>Time</th><th>Account</th><th>Spark code</th><th>Campaign</th><th>Status</th></tr></thead><tbody>${
-  r.map(l=>`<tr><td class="mute">${ago(l.created_at)}</td><td>${esc(nm[l.advertiser_id]||l.advertiser_id)}</td><td><span class="code">${esc(l.spark_code)}</span></td><td class="mono">${l.campaign_id||"-"}</td>
+  r.map(l=>`<tr><td class="mute">${ago(l.created_at)}</td><td>${esc(nm[l.advertiser_id]||l.advertiser_id)}</td><td>${spl(l.spark_code)}${l.status=="done"?runTag(RM,l.campaign_id):""}</td><td class="mono">${l.campaign_id||"-"}</td>
   <td><span class="tag ${l.status=="done"?"t-ok":l.status=="error"?"t-bad":"t-warn"}">${l.status=="done"?"success":l.status}</span>${l.error?`<div class="mute" style="font-size:11.5px;margin-top:4px">${esc(l.error)}</div>`:""}</td></tr>`).join("")||'<tr><td colspan="5" class="empty">Nothing launched yet.</td></tr>'}</tbody></table></div>`;
   if(r.some(l=>l.status=="queued"))S.poll=setTimeout(()=>page()=="history"&&VIEW.history().catch(()=>{}),3000)})};
 VIEW.appeals=async function(){

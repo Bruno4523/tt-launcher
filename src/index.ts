@@ -291,6 +291,11 @@ async function launchOne(env: Env, m: any) {
     const acct = await env.DB.prepare("SELECT identity_id,status FROM accounts WHERE advertiser_id=?").bind(adv).first<any>();
     if (acct?.status === "suspended") throw new Error("Account is marked suspended. Pick another account.");
     const sp = await resolveSpark(env, cfg.bc, adv, code);
+    try { // numbered default name per preset ("APPLE 1", "APPLE 2"...); a relaunch keeps the Spark's name (the UI adds "(2nd run)"); rename any time in Sparks
+      const base = String(cfg.name || "").trim(), who = sp.raw?.user_info?.tiktok_name || sp.raw?.user_info?.display_name;
+      if (base) await env.DB.prepare("INSERT OR IGNORE INTO spark_names (spark_code,name) SELECT ?1, ?2 || ' ' || (COUNT(*)+1) FROM spark_names WHERE name LIKE ?2 || ' %'").bind(code, base).run();
+      else if (who) await env.DB.prepare("INSERT OR IGNORE INTO spark_names VALUES (?,?)").bind(code, `${who} #${String(sp.itemId).slice(-4)}`).run();
+    } catch {}
     let identityId: string | undefined = cfg.identity_id || undefined;
     let idDbg = "";
     if (!identityId) {
