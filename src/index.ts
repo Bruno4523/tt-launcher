@@ -481,6 +481,9 @@ app.post("/api/tt", async (c) => {
   try { return c.json({ ok: true, data: await tt(c.env, a.bc_key, path, body ? { advertiser_id: String(adv), ...body } : undefined, body ? undefined : { advertiser_id: String(adv), ...(query || {}) }) }); } catch (e: any) { return c.json({ ok: false, error: String(e.message).slice(0, 500) }); }
 });
 
+// Diagnostic: latest raw click rows (what the Instant Page button actually sent)
+app.get("/api/clicks", async (c) => c.json((await c.env.DB.prepare("SELECT click_id,advertiser_id,campaign_id,adgroup_id,ad_id,spark_code,ts FROM clicks ORDER BY ts DESC LIMIT ?").bind(Math.min(+(c.req.query("n") ?? 20), 100)).all()).results));
+
 // Diagnostic: read what TikTok stored for a campaign (all ad groups and ads), to copy field names from a hand-made ad
 app.get("/api/inspect", async (c) => {
   const adv = c.req.query("adv") ?? "", q = c.req.query("campaign") ?? "";
