@@ -28,7 +28,9 @@ async function aesKey(env: Env) {
 async function enc(env: Env, s: string) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesKey(env), new TextEncoder().encode(s)));
-  return btoa(String.fromCharCode(...iv, ...ct));
+  const all = new Uint8Array(iv.length + ct.length); all.set(iv); all.set(ct, iv.length); // chunked: recorded editor requests can be large
+  let bin = ""; for (let i = 0; i < all.length; i += 8192) bin += String.fromCharCode(...all.subarray(i, i + 8192));
+  return btoa(bin);
 }
 async function dec(env: Env, s: string) {
   const b = Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -488,6 +490,47 @@ app.post("/api/tt", async (c) => {
   const a = await c.env.DB.prepare("SELECT bc_key FROM accounts WHERE advertiser_id=?").bind(String(adv)).first<any>();
   if (!a) return c.json({ error: "unknown advertiser" }, 404);
   try { return c.json({ ok: true, data: await tt(c.env, a.bc_key, path, body ? { advertiser_id: String(adv), ...body } : undefined, body ? undefined : { advertiser_id: String(adv), ...(query || {}) }) }); } catch (e: any) { return c.json({ ok: false, error: String(e.message).slice(0, 500) }); }
+});
+
+/* ============ Instant Pages through an Ads Manager session (Chrome extension) ============ */
+// The extension posts the logged-in ads.tiktok.com cookies here and, in record mode, the page-editor requests, so the server can replay them per account.
+// Cookies are stored encrypted (ENC_KEY) and never returned or logged.
+async function ipInit(env: Env) {
+  await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS ip_session (id INTEGER PRIMARY KEY, cookies_enc TEXT, ua TEXT, updated_at INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS ip_records (path TEXT PRIMARY KEY, data_enc TEXT, updated_at INTEGER)"),
+  ]);
+}
+app.post("/api/ip/session", async (c) => {
+  await ipInit(c.env);
+  const { cookies, ua } = await c.req.json();
+  const jar = (Array.isArray(cookies) ? cookies : []).filter((x: any) => x && x.name && typeof x.value === "string").slice(0, 80);
+  if (!jar.length) return c.json({ error: "no cookies" }, 400);
+  await c.env.DB.prepare("INSERT INTO ip_session (id,cookies_enc,ua,updated_at) VALUES (1,?,?,?) ON CONFLICT(id) DO UPDATE SET cookies_enc=excluded.cookies_enc, ua=excluded.ua, updated_at=excluded.updated_at")
+    .bind(await enc(c.env, JSON.stringify(jar.map((x: any) => [x.name, x.value]))), String(ua ?? "").slice(0, 300), now()).run();
+  return c.json({ ok: true, n: jar.length });
+});
+app.post("/api/ip/record", async (c) => {
+  await ipInit(c.env);
+  const { url, method, headers, body } = await c.req.json();
+  let path = ""; try { path = new URL(url).pathname; } catch { return c.json({ error: "bad url" }, 400); }
+  const key = `${String(method || "POST").toUpperCase()} ${path}`;
+  await c.env.DB.prepare("INSERT INTO ip_records (path,data_enc,updated_at) VALUES (?,?,?) ON CONFLICT(path) DO UPDATE SET data_enc=excluded.data_enc, updated_at=excluded.updated_at")
+    .bind(key, await enc(c.env, JSON.stringify({ url, method, headers: headers ?? {}, body: String(body ?? "").slice(0, 200000) })), now()).run();
+  return c.json({ ok: true, key });
+});
+app.get("/api/ip/status", async (c) => {
+  await ipInit(c.env);
+  const ses = await c.env.DB.prepare("SELECT cookies_enc,ua,updated_at FROM ip_session WHERE id=1").first<any>();
+  let names: string[] = []; if (ses) { try { names = (JSON.parse(await dec(c.env, ses.cookies_enc)) as any[]).map((x) => x[0]); } catch {} }
+  const recs = (await c.env.DB.prepare("SELECT path,updated_at FROM ip_records ORDER BY updated_at DESC").all()).results;
+  return c.json({ session: ses ? { updated_at: ses.updated_at, age_min: Math.round((now() - ses.updated_at) / 60000), cookie_names: names, logged_in: names.some((n) => /^sessionid/.test(n)) } : null, records: recs });
+});
+app.get("/api/ip/records", async (c) => { // recorded editor requests (headers without cookies); used to build the page template
+  await ipInit(c.env);
+  const q = c.req.query("path");
+  const rows = (q ? await c.env.DB.prepare("SELECT path,data_enc,updated_at FROM ip_records WHERE path=?").bind(q).all() : await c.env.DB.prepare("SELECT path,data_enc,updated_at FROM ip_records").all()).results as any[];
+  return c.json(await Promise.all(rows.map(async (r) => ({ path: r.path, updated_at: r.updated_at, ...JSON.parse(await dec(c.env, r.data_enc)) }))));
 });
 
 // Diagnostic: latest raw click rows (what the Instant Page button actually sent)
