@@ -136,6 +136,7 @@ html[data-theme=blush] .btn{border-radius:999px}html[data-theme=blush] .side a.o
 .bd{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--card2);display:flex;flex-direction:column;gap:8px;min-width:0}.bd .bt{display:flex;justify-content:space-between;gap:8px;align-items:center}.bd .bm{font-size:12px;color:var(--mute)}
 .bd .be{font-size:12px;color:var(--bad);overflow-wrap:anywhere}.bs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.bs span{font-size:11px;color:var(--mute)}.bs b{display:block;font-size:13px;color:var(--ink);margin-top:1px}
 .bdet{background:none;border:1px solid var(--line);border-radius:999px;padding:4px 10px;color:var(--ink);font:500 12px Inter;cursor:pointer;text-align:left}.bdx{font-size:11px;color:var(--mute);overflow-wrap:anywhere;line-height:1.6}
+.bcap{font-size:11.5px}.bcl{display:flex;justify-content:space-between;color:var(--mute);margin-bottom:3px}.bcl b{font-weight:600}.bcap .bar{margin-top:0}
 .bd .act{display:flex;gap:6px;flex-wrap:wrap}
 @media(max-width:1180px){.bgrid{grid-template-columns:1fr 1fr}}@media(max-width:860px){.bgrid{grid-template-columns:1fr}.tiles5{grid-template-columns:1fr 1fr}}
 .thg{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
@@ -487,6 +488,7 @@ const archGet=()=>{try{return new Set(JSON.parse(localStorage.arch||"[]"))}catch
 const archSet=st=>{try{localStorage.arch=JSON.stringify([...st])}catch(e){}};
 const cvChips=()=>`<div class="chips"><span class="chip ${cvGet()=="board"?"on":""}" data-cv="board">Board</span><span class="chip ${cvGet()=="table"?"on":""}" data-cv="table">Table</span></div>`;
 function boardDraw(rows,la,RM,nm){
+  const capOf=id=>{const c=((S.caps||{}).accounts||{})[id];if(!c||!(c.effective>0))return"";const pc=Math.min(100,c.spent/c.effective*100),bad=c.capped_at||pc>=100;return`<div class="bcap"><div class="bcl"><span>Account cap${c.capped_at?" · paused":""}</span><b style="color:${bad?"var(--bad)":"inherit"}">${money(c.spent)} / ${money(c.effective)} · ${pc.toFixed(0)}%</b></div><div class="bar"><i style="width:${pc}%;background:${bad?"var(--bad)":"var(--acc)"}"></i></div></div>`};
   const arch=archGet(),day=864e5,st=a=>(S.all.find(z=>z.advertiser_id==a)||{}).status;
   const ads=new Set(rows.map(c=>c.campaign_id)),buckets={review:[],active:[],err:[],arch:[]};
   rows.forEach(c=>{const susp=st(c.advertiser_id)=="suspended",id="c"+c.campaign_id;
@@ -494,10 +496,10 @@ function boardDraw(rows,la,RM,nm){
   la.filter(l=>l.status=="error"&&!(l.campaign_id&&ads.has(l.campaign_id))).forEach(l=>{const x=S.all.find(z=>z.advertiser_id==l.advertiser_id);if(x&&!inBC(x))return;const id="l"+l.id;(arch.has(id)?buckets.arch:buckets.err).push({k:"l",l,id})});
   const live=buckets.active.filter(x=>x.c.spend>0).length;
   const sum=a=>{const c=a.filter(x=>x.c),sp=c.reduce((t,x)=>t+x.c.spend,0),rv=c.reduce((t,x)=>t+x.c.revenue,0),ck=c.reduce((t,x)=>t+x.c.clicks,0),cv=c.reduce((t,x)=>t+x.c.conversions,0);return`Spend ${money(sp)} · Revenue ${money(rv)} · ROAS ${sp>0?(rv/sp).toFixed(2):"0.00"}x · ${ck} clicks · ${cv} conv. · ${a.length} job${a.length==1?"":"s"}`};
-  const card=x=>{if(x.k=="l"){const l=x.l;return`<div class="bd"><div class="bt"><b>${spl(l.spark_code)}</b><span class="tag t-bad">Error</span></div><div class="bm">${esc(nm[l.advertiser_id]||l.advertiser_id)} · ${ago(l.created_at)}</div><div class="be">${esc(String(l.error||"").split(" | identity")[0].slice(0,200))}</div><div class="act"><button class="btn sm" data-ar="${x.id}">${arch.has(x.id)?"Restore":"Archive"}</button></div></div>`}
+  const card=x=>{if(x.k=="l"){const l=x.l;return`<div class="bd"><div class="bt"><b>${spl(l.spark_code)}</b><span class="tag t-bad">Error</span></div><div class="bm">${esc(nm[l.advertiser_id]||l.advertiser_id)} · ${ago(l.created_at)}</div>${capOf(l.advertiser_id)}<div class="be">${esc(String(l.error||"").split(" | identity")[0].slice(0,200))}</div><div class="act"><button class="btn sm" data-ar="${x.id}">${arch.has(x.id)?"Restore":"Archive"}</button></div></div>`}
     const c=x.c,open=S.open.has(x.id),tg=x.susp?'<span class="tag t-bad">Suspended</span>':c.spend>0?'<span class="tag t-ok">Live</span>':Date.now()-c.created_at<864e5?'<span class="tag t-warn">In review</span>':'<span class="tag t-acc">No spend</span>';
     return`<div class="bd"><div class="bt"><b>${spl(c.spark_code)}${runTag(RM,c.campaign_id)}</b>${tg}</div><div class="bm">${esc(nm[c.advertiser_id]||c.advertiser_id)} · ${ago(c.created_at)} · ${c.adgroups.length} ad group${c.adgroups.length==1?"":"s"}</div>
-    <div class="bs"><span>Spend<b>${money(c.spend)}</b></span><span>Revenue<b>${money(c.revenue)}</b></span><span>ROAS<b style="color:${c.spend>0?roasCol(c.roas):"inherit"}">${(c.roas||0).toFixed(2)}x</b></span><span>Clicks<b>${c.clicks}</b></span></div>
+    ${capOf(c.advertiser_id)}<div class="bs"><span>Spend<b>${money(c.spend)}</b></span><span>Revenue<b>${money(c.revenue)}</b></span><span>ROAS<b style="color:${c.spend>0?roasCol(c.roas):"inherit"}">${(c.roas||0).toFixed(2)}x</b></span><span>Clicks<b>${c.clicks}</b></span></div>
     <button class="bdet" data-bo="${x.id}"><span class="car">${open?"▾":"▸"}</span> Show details</button>${open?`<div class="bdx mono">Campaign ${esc(c.campaign_id)}<br>${c.adgroups.map(g=>`${esc(g.adgroup_id)} · ${money(g.spend)} · ${g.clicks} clicks · ${g.conversions} conv.`).join("<br>")}</div>`:""}
     <div class="act"><button class="btn sm" data-cp="${esc(c.campaign_id)}">Copy ID</button><button class="btn sm" data-ar="${x.id}">${arch.has(x.id)?"Restore":"Archive"}</button></div></div>`};
   const col=(t,k)=>{const a=buckets[k],mx=+(S.bmax||{})[k]||30;return`<div class="card bcol"><div class="bh"><b>${t}</b><span class="tag t-acc">${a.length}</span></div>${a.length?`<div class="bsum">${sum(a)}</div>`:""}${a.slice(0,mx).map(card).join("")||'<div class="empty">No jobs</div>'}${a.length>mx?`<button class="btn sm" data-more="${k}" style="align-self:center">Show more (${a.length-mx})</button>`:""}</div>`};
@@ -514,8 +516,8 @@ function boardDraw(rows,la,RM,nm){
     if(x=q("data-cp")){navigator.clipboard?.writeText(x.dataset.cp);toast("Campaign ID copied")}}}
 VIEW.campaigns=async function(){
   await loadSN();const from=rq("range");
-  await swr([`/api/campaigns?${from}`,"/api/launches"],(raw,la)=>{
-  const RM=runMap(la),nm=nameOf(),rows=raw.filter(c=>{const x=S.all.find(z=>z.advertiser_id==c.advertiser_id);return !x||inBC(x)});
+  await swr([`/api/campaigns?${from}`,"/api/launches","/api/caps"],(raw,la,caps)=>{
+  S.caps=caps;const RM=runMap(la),nm=nameOf(),rows=raw.filter(c=>{const x=S.all.find(z=>z.advertiser_id==c.advertiser_id);return !x||inBC(x)});
   if(cvGet()=="board"){boardDraw(rows,la,RM,nm);return}
   const draw=()=>{const list=sorter(rows);
     $("#view").innerHTML=`<div class="bar-row">${cvChips()}${rangeChips()}${sortChips()}</div><div class="card tw"><table>${THEAD("Campaign",'<th>Account · Spark</th>')}<tbody>${list.map(c=>{const open=S.open.has("c"+c.campaign_id);
