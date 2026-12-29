@@ -1,4 +1,4 @@
-# Launchpad v2 (Smart+ edition)
+# Motion v2 (Smart+ edition)
 
 Deploy: upload these files to your GitHub repo (Workers Builds picks them up), or `npx wrangler deploy`.
 
