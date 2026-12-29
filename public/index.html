@@ -488,7 +488,7 @@ const archGet=()=>{try{return new Set(JSON.parse(localStorage.arch||"[]"))}catch
 const archSet=st=>{try{localStorage.arch=JSON.stringify([...st])}catch(e){}};
 const cvChips=()=>`<div class="chips"><span class="chip ${cvGet()=="board"?"on":""}" data-cv="board">Board</span><span class="chip ${cvGet()=="table"?"on":""}" data-cv="table">Table</span></div>`;
 function boardDraw(rows,la,RM,nm){
-  const capOf=id=>{const c=((S.caps||{}).accounts||{})[id];if(!c||!(c.effective>0))return"";const pc=Math.min(100,c.spent/c.effective*100),bad=c.capped_at||pc>=100;return`<div class="bcap"><div class="bcl"><span>Account cap${c.capped_at?" · paused":""}</span><b style="color:${bad?"var(--bad)":"inherit"}">${money(c.spent)} / ${money(c.effective)} · ${pc.toFixed(0)}%</b></div><div class="bar"><i style="width:${pc}%;background:${bad?"var(--bad)":"var(--acc)"}"></i></div></div>`};
+  const capOf=id=>{const c=((S.caps||{}).accounts||{})[id];if(!c||!(c.effective>0))return"";const bad=c.capped_at||c.spent>=c.effective,f=n=>"$"+(+n).toLocaleString(undefined,{maximumFractionDigits:2});return`<div class="bcap" style="font-weight:600;color:${bad?"var(--bad)":"var(--mute)"}">${f(c.spent)}/${f(c.effective)}</div>`};
   const arch=archGet(),day=864e5,st=a=>(S.all.find(z=>z.advertiser_id==a)||{}).status;
   const ads=new Set(rows.map(c=>c.campaign_id)),buckets={review:[],active:[],err:[],arch:[]};
   rows.forEach(c=>{const susp=st(c.advertiser_id)=="suspended",id="c"+c.campaign_id;
