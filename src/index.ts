@@ -443,6 +443,8 @@ function clickInit(env: Env): Promise<void> {
     try {
       const have = new Set(((await env.DB.prepare("PRAGMA table_info(clicks)").all()).results as any[]).map((r) => r.name));
       for (const [n, t] of [["ttclid", "TEXT"], ["country", "TEXT"], ["device", "TEXT"], ["ua", "TEXT"], ["bot", "INTEGER DEFAULT 0"]]) if (!have.has(n)) await env.DB.prepare(`ALTER TABLE clicks ADD COLUMN ${n} ${t}`).run();
+      const hc = new Set(((await env.DB.prepare("PRAGMA table_info(conversions)").all()).results as any[]).map((r) => r.name));
+      for (const [n, t] of [["tx", "TEXT"], ["status", "TEXT"], ["src", "TEXT"]]) if (!hc.has(n)) await env.DB.prepare(`ALTER TABLE conversions ADD COLUMN ${n} ${t}`).run();
     } catch (e) { clickReady = null; throw e; }
   })());
 }
@@ -483,11 +485,27 @@ app.get("/click", async (c) => {
   return c.redirect(dest.toString(), 302);
 });
 // Give your network: https://YOUR-DOMAIN/postback?clickid={sub1}&payout={payout}&key=YOUR_PB_SECRET  (key only if PB_SECRET is set)
+const REVERSED = /^(reversed|reverse|rejected|reject|declined|chargeback|refund|refunded|cancelled|canceled|void|fraud)$/i;
 app.get("/postback", async (c) => {
-  const { clickid, payout, key: k } = c.req.query();
+  const q = c.req.query(), clickid = q.clickid || q.click_id || q.cid || q.sub1 || "";
+  const k = q.k || q.key;
   if (c.env.PB_SECRET && k !== c.env.PB_SECRET) return c.text("forbidden", 403);
   if (!clickid) return c.text("missing clickid", 400);
-  await c.env.DB.prepare("INSERT INTO conversions (click_id,payout,ts) VALUES (?,?,?)").bind(clickid, parseFloat(payout || "0") || 0, now()).run();
+  await clickInit(c.env);
+  const payout = Math.abs(parseFloat(q.payout || "0") || 0), tx = (q.tx || q.transaction_id || q.txid || "").slice(0, 80), src = (q.src || q.source || "").slice(0, 60);
+  const status = REVERSED.test(q.status || "") ? "reversed" : "approved";
+  if (tx) { // same transaction again: no double count; a reversal zeroes the original sale
+    const ex = await c.env.DB.prepare("SELECT id,status FROM conversions WHERE click_id=? AND tx=?").bind(clickid, tx).first<any>();
+    if (ex) {
+      if (status === "reversed" && ex.status !== "reversed") await c.env.DB.prepare("UPDATE conversions SET status='reversed', payout=0 WHERE id=?").bind(ex.id).run();
+      return c.text("duplicate");
+    }
+  }
+  if (status === "reversed") { // a reversal cancels the latest sale of that click
+    if (!tx) { const last = await c.env.DB.prepare("SELECT id FROM conversions WHERE click_id=? AND COALESCE(status,'approved')<>'reversed' ORDER BY ts DESC LIMIT 1").bind(clickid).first<any>(); if (last) await c.env.DB.prepare("UPDATE conversions SET status='reversed', payout=0 WHERE id=?").bind(last.id).run(); }
+    return c.text("ok");
+  }
+  await c.env.DB.prepare("INSERT INTO conversions (click_id,payout,ts,tx,status,src) VALUES (?,?,?,?,?,?)").bind(clickid, payout, now(), tx || null, status, src || null).run();
   return c.text("ok");
 });
 
@@ -499,7 +517,7 @@ async function aggregate(env: Env, col: string, from: string, to = ""): Promise<
   const get = (k: string) => { if (!out.has(k)) out.set(k, { spend: 0, revenue: 0, clicks: 0, conversions: 0 }); return out.get(k)!; };
   const [sp, rv, ck] = await env.DB.batch([
     env.DB.prepare(`SELECT ${col} k, SUM(spend) v FROM spend WHERE day>=? AND day<=? AND ${col} IS NOT NULL GROUP BY ${col}`).bind(from || "1970-01-01", td),
-    env.DB.prepare(`SELECT k.${col} k, SUM(v.payout) r, COUNT(*) n FROM conversions v JOIN clicks k ON k.click_id=v.click_id WHERE v.ts>=? AND v.ts<? AND k.${col} IS NOT NULL GROUP BY k.${col}`).bind(ms, ms2),
+    env.DB.prepare(`SELECT k.${col} k, SUM(v.payout) r, COUNT(*) n FROM conversions v JOIN clicks k ON k.click_id=v.click_id WHERE COALESCE(v.status,'approved')<>'reversed' AND v.ts>=? AND v.ts<? AND k.${col} IS NOT NULL GROUP BY k.${col}`).bind(ms, ms2),
     env.DB.prepare(`SELECT ${col} k, COUNT(*) n FROM clicks WHERE ts>=? AND ts<? AND COALESCE(bot,0)=0 AND ${col} IS NOT NULL GROUP BY ${col}`).bind(ms, ms2),
   ]);
   for (const r of sp.results as any[]) get(String(r.k)).spend = r.v;
@@ -521,7 +539,7 @@ app.get("/api/sparks", async (c) => {
   const from = c.req.query("from") ?? "", to = c.req.query("to") ?? "", ms = msOf(from), ms2 = upTo(to), td = to || "9999-12-31";
   const [sp, rv, ck, ads, ac, nm] = await c.env.DB.batch([
     c.env.DB.prepare("SELECT spark_code s, advertiser_id a, SUM(spend) v FROM spend WHERE day>=? AND day<=? AND spark_code IS NOT NULL GROUP BY spark_code, advertiser_id").bind(from || "1970-01-01", td),
-    c.env.DB.prepare("SELECT k.spark_code s, k.advertiser_id a, SUM(v.payout) r, COUNT(*) n FROM conversions v JOIN clicks k ON k.click_id=v.click_id WHERE v.ts>=? AND v.ts<? AND k.spark_code IS NOT NULL GROUP BY k.spark_code, k.advertiser_id").bind(ms, ms2),
+    c.env.DB.prepare("SELECT k.spark_code s, k.advertiser_id a, SUM(v.payout) r, COUNT(*) n FROM conversions v JOIN clicks k ON k.click_id=v.click_id WHERE COALESCE(v.status,'approved')<>'reversed' AND v.ts>=? AND v.ts<? AND k.spark_code IS NOT NULL GROUP BY k.spark_code, k.advertiser_id").bind(ms, ms2),
     c.env.DB.prepare("SELECT spark_code s, advertiser_id a, COUNT(*) n FROM clicks WHERE ts>=? AND ts<? AND COALESCE(bot,0)=0 AND spark_code IS NOT NULL GROUP BY spark_code, advertiser_id").bind(ms, ms2),
     c.env.DB.prepare("SELECT spark_code s, advertiser_id a, COUNT(*) groups, MIN(created_at) first, MAX(item_id) item FROM ads GROUP BY spark_code, advertiser_id"),
     c.env.DB.prepare("SELECT advertiser_id, name, status, status_note FROM accounts"),
@@ -819,8 +837,8 @@ app.get("/api/overview", async (c) => {
   const from = c.req.query("from") ?? day(now() - 6 * 864e5), to = c.req.query("to") ?? "", ms = msOf(from), ms2 = upTo(to), td = to || "9999-12-31";
   const [sp, rv, one] = await c.env.DB.batch([
     c.env.DB.prepare("SELECT day, SUM(spend) s FROM spend WHERE day>=? AND day<=? GROUP BY day").bind(from, td),
-    c.env.DB.prepare("SELECT date(ts/1000,'unixepoch') day, SUM(payout) r FROM conversions WHERE ts>=? AND ts<? GROUP BY day").bind(ms, ms2),
-    c.env.DB.prepare(`SELECT (SELECT COUNT(*) FROM clicks WHERE ts>=?1 AND ts<?2 AND COALESCE(bot,0)=0) clicks, (SELECT COUNT(*) FROM conversions WHERE ts>=?1 AND ts<?2) conversions,
+    c.env.DB.prepare("SELECT date(ts/1000,'unixepoch') day, SUM(payout) r FROM conversions WHERE COALESCE(status,'approved')<>'reversed' AND ts>=? AND ts<? GROUP BY day").bind(ms, ms2),
+    c.env.DB.prepare(`SELECT (SELECT COUNT(*) FROM clicks WHERE ts>=?1 AND ts<?2 AND COALESCE(bot,0)=0) clicks, (SELECT COUNT(*) FROM conversions WHERE COALESCE(status,'approved')<>'reversed' AND ts>=?1 AND ts<?2) conversions,
       (SELECT COUNT(*) FROM launches WHERE status='done' AND created_at>=?1 AND created_at<?2) launches_done, (SELECT COUNT(*) FROM launches WHERE status='error' AND created_at>=?1 AND created_at<?2) launches_error,
       (SELECT COUNT(*) FROM appeal_log WHERE ts>=?1 AND ts<?2) appeals, (SELECT COUNT(*) FROM accounts WHERE status!='active') inactive_accounts`).bind(ms, ms2),
   ]);
@@ -829,8 +847,8 @@ app.get("/api/overview", async (c) => {
   for (const r of rv.results as any[]) (days[r.day] ??= { day: r.day, spend: 0, revenue: 0 }).revenue = r.r;
   return c.json({ daily: Object.values(days).sort((a: any, b: any) => a.day.localeCompare(b.day)), ...((one.results as any[])[0] ?? {}) });
 });
-app.get("/api/events", async (c) =>
-  c.json((await c.env.DB.prepare("SELECT v.ts, v.payout, v.click_id, k.spark_code, k.advertiser_id, k.campaign_id FROM conversions v LEFT JOIN clicks k ON k.click_id=v.click_id ORDER BY v.ts DESC LIMIT 50").all()).results));
+app.get("/api/events", async (c) => { await clickInit(c.env); return
+  c.json((await c.env.DB.prepare("SELECT v.ts, v.payout, v.status, v.tx, v.src, v.click_id, k.spark_code, k.advertiser_id, k.campaign_id FROM conversions v LEFT JOIN clicks k ON k.click_id=v.click_id ORDER BY v.ts DESC LIMIT 50").all()).results); });
 app.get("/api/appeals", async (c) => c.json((await c.env.DB.prepare("SELECT * FROM appeal_log ORDER BY ts DESC LIMIT 300").all()).results));
 app.post("/api/sync", async (c) => { c.executionCtx.waitUntil(runAll(c.env, true)); return c.json({ started: true }); });
 
