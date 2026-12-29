@@ -5,6 +5,14 @@ type Env = {
 };
 const API = "https://business-api.tiktok.com/open_api/v1.3";
 const app = new Hono<{ Bindings: Env }>();
+app.use("*", async (c, next) => { // a connected domain serves its lander at "/" (same page for every visitor)
+  if (c.req.method !== "GET") return next();
+  const u = new URL(c.req.url);
+  if (u.pathname !== "/" || u.host === new URL(c.env.TRACKER_URL).host) return next();
+  await landerInit(c.env);
+  const l = await c.env.DB.prepare("SELECT html FROM landers WHERE lower(domain)=?").bind(u.host.toLowerCase()).first<any>();
+  return l ? landerPage(l.html, u.searchParams) : next();
+});
 
 /* ============ helpers ============ */
 const now = () => Date.now();
@@ -290,6 +298,7 @@ async function launchOne(env: Env, m: any) {
   const { launchId, advertiser_id: adv, spark_code: code, config: cfg } = m;
   let step = "spark";
   try {
+    if (cfg.lander_id) { const lu = await landerUrl(env, String(cfg.lander_id)); if (!lu) throw new Error("The hosted lander of this preset no longer exists"); cfg.landing_url = lu; }
     const acct = await env.DB.prepare("SELECT identity_id,status FROM accounts WHERE advertiser_id=?").bind(adv).first<any>();
     if (acct?.status === "suspended") throw new Error("Account is marked suspended. Pick another account.");
     const sp = await resolveSpark(env, cfg.bc, adv, code);
@@ -374,6 +383,57 @@ async function launchOne(env: Env, m: any) {
     await env.DB.prepare("UPDATE launches SET status='error', error=? WHERE id=?").bind(`[${step}] ${e.message}` + ((m as any).idUsed && /^ad /.test(step) ? ` | identity ${(m as any).idUsed}`.slice(0, 500) : ""), launchId).run();
   }
 }
+
+/* ============ hosted landers: HTML you save per offer, served the same to every visitor ============ */
+let landerReady: Promise<void> | null = null;
+function landerInit(env: Env): Promise<void> {
+  return (landerReady ??= (async () => { try { await env.DB.prepare("CREATE TABLE IF NOT EXISTS landers (id TEXT PRIMARY KEY, name TEXT, offer_id TEXT, domain TEXT, html TEXT, created_at INTEGER, updated_at INTEGER)").run(); } catch (e) { landerReady = null; throw e; } })());
+}
+async function landerUrl(env: Env, id: string): Promise<string | null> {
+  await landerInit(env);
+  const l = await env.DB.prepare("SELECT id, domain FROM landers WHERE id=?").bind(id).first<any>();
+  return l ? (l.domain ? `https://${l.domain}/` : `${env.TRACKER_URL}/l/${l.id}`) : null;
+}
+function landerPage(html: string, q: URLSearchParams): Response {
+  const cid = q.get("click_id") || q.get("clickid") || q.get("sub1") || q.get("cid") || "", s2 = q.get("sub2") || "", s3 = q.get("sub3") || "";
+  const e = encodeURIComponent;
+  let out = html.replace(/\{clickid\}/g, e(cid)).replace(/\{sub2\}/g, e(s2)).replace(/\{sub3\}/g, e(s3));
+  const js = `<script>window.MOTION=${JSON.stringify({ click_id: cid, sub2: s2, sub3: s3 }).replace(/</g, "\\u003c")};</script>`;
+  out = /<head[^>]*>/i.test(out) ? out.replace(/<head[^>]*>/i, (m) => m + js) : js + out;
+  return new Response(out, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "referrer-policy": "no-referrer-when-downgrade" } });
+}
+app.get("/l/:id", async (c) => {
+  await landerInit(c.env);
+  const l = await c.env.DB.prepare("SELECT html FROM landers WHERE id=?").bind(c.req.param("id")).first<any>();
+  if (!l) return c.text("not found", 404);
+  return landerPage(l.html, new URL(c.req.url).searchParams);
+});
+app.get("/api/landers", async (c) => {
+  await landerInit(c.env);
+  const rows = (await c.env.DB.prepare("SELECT id,name,offer_id,domain,length(html) bytes,updated_at FROM landers ORDER BY updated_at DESC").all()).results as any[];
+  return c.json(rows.map((r) => ({ ...r, url: r.domain ? `https://${r.domain}/` : `${c.env.TRACKER_URL}/l/${r.id}` })));
+});
+app.get("/api/landers/:id", async (c) => {
+  await landerInit(c.env);
+  const r = await c.env.DB.prepare("SELECT id,name,offer_id,domain,html FROM landers WHERE id=?").bind(c.req.param("id")).first<any>();
+  return r ? c.json(r) : c.json({ error: "not found" }, 404);
+});
+app.post("/api/landers", async (c) => {
+  await landerInit(c.env);
+  const b: any = await c.req.json();
+  const name = String(b.name || "").trim().slice(0, 80), html = String(b.html || ""), offer = String(b.offer_id || "");
+  const domain = String(b.domain || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  if (!name) return c.json({ error: "Give the lander a name" }, 400);
+  if (!html.trim()) return c.json({ error: "The HTML is empty" }, 400);
+  if (html.length > 800_000) return c.json({ error: "HTML is over 800 KB" }, 400);
+  if (domain && (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain) || domain === new URL(c.env.TRACKER_URL).host)) return c.json({ error: "Invalid domain" }, 400);
+  if (domain) { const o = await c.env.DB.prepare("SELECT id FROM landers WHERE lower(domain)=? AND id<>?").bind(domain, String(b.id || "")).first(); if (o) return c.json({ error: "That domain already serves another lander" }, 400); }
+  if (b.id) { await c.env.DB.prepare("UPDATE landers SET name=?,offer_id=?,domain=?,html=?,updated_at=? WHERE id=?").bind(name, offer, domain, html, now(), String(b.id)).run(); return c.json({ id: b.id }); }
+  const id = rid();
+  await c.env.DB.prepare("INSERT INTO landers (id,name,offer_id,domain,html,created_at,updated_at) VALUES (?,?,?,?,?,?,?)").bind(id, name, offer, domain, html, now(), now()).run();
+  return c.json({ id });
+});
+app.delete("/api/landers/:id", async (c) => { await landerInit(c.env); await c.env.DB.prepare("DELETE FROM landers WHERE id=?").bind(c.req.param("id")).run(); return c.json({ ok: true }); });
 
 /* ============ tracker (public: /click and /postback) ============ */
 // Extra per-click data (TikTok click id, country, device, user agent, bot flag). Columns are added lazily so no manual migration is needed.
@@ -558,6 +618,10 @@ const MCP_TOOLS: McpTool[] = [
   { name: "save_preset", description: "Create or update a launch preset (pass id to update). config holds the preset settings exactly as returned by the presets tool.", schema: obj({ id: Sx("Existing preset id (optional)"), name: Sx("Preset name"), config: { type: "object", description: "Preset settings" } }, ["name", "config"]), run: (a, c) => internal(c, "POST", "/api/presets", { id: a.id, name: a.name, config: { ...a.config, name: a.config?.name ?? a.name } }) },
   { name: "duplicate_preset", description: "Copy a preset under a new name, optionally changing some settings.", schema: obj({ id: Sx("Preset id"), name: Sx("New name"), overrides: { type: "object", description: "Settings to change" } }, ["id", "name"]), run: (a, c) => internal(c, "POST", `/api/presets/${encodeURIComponent(a.id)}/duplicate`, { name: a.name, overrides: a.overrides }) },
   { name: "delete_preset", destructive: true, description: "Delete a preset. Only when the user asks.", schema: obj({ id: Sx("Preset id") }, ["id"]), run: (a, c) => internal(c, "DELETE", `/api/presets/${encodeURIComponent(a.id)}`) },
+  { name: "landers", ro: true, description: "Hosted landers (name, offer, domain, public url, size). Preset field lander_id makes launches use one.", schema: obj(), run: (_a, c) => internal(c, "GET", "/api/landers") },
+  { name: "get_lander", ro: true, description: "Full HTML of one hosted lander.", schema: obj({ id: Sx("Lander id") }, ["id"]), run: (a, c) => internal(c, "GET", `/api/landers/${encodeURIComponent(a.id)}`) },
+  { name: "save_lander", description: "Create or update a hosted lander (pass id to update). The page is served identically to every visitor. Tokens {clickid}, {sub2}, {sub3} in the HTML are replaced with the click values; window.MOTION holds them too.", schema: obj({ id: Sx("Existing lander id (optional)"), name: Sx("Name"), offer_id: Sx("Offer id (optional)"), domain: Sx("Connected domain to serve it at / (optional)"), html: Sx("Full HTML") }, ["name", "html"]), run: (a, c) => internal(c, "POST", "/api/landers", a) },
+  { name: "delete_lander", destructive: true, description: "Delete a hosted lander. Only when the user asks.", schema: obj({ id: Sx("Lander id") }, ["id"]), run: (a, c) => internal(c, "DELETE", `/api/landers/${encodeURIComponent(a.id)}`) },
   { name: "save_offer", description: "Create or rename an offer (no logo; logos are uploaded in the app).", schema: obj({ id: Sx("Existing offer id (optional)"), name: Sx("Offer name") }, ["name"]), run: (a, c) => internal(c, "POST", "/api/offers", { id: a.id, name: a.name }) },
   { name: "delete_offer", destructive: true, description: "Delete an offer. Only when the user asks.", schema: obj({ id: Sx("Offer id") }, ["id"]), run: (a, c) => internal(c, "DELETE", `/api/offers/${encodeURIComponent(a.id)}`) },
   { name: "import_accounts", description: "Import every ad account the Business Center can access.", schema: obj({ bc: Sx("Business Center id from business_centers") }, ["bc"]), run: (a, c) => internal(c, "POST", "/api/accounts/import", { bc_key: a.bc }) },
@@ -598,7 +662,7 @@ const MCP_TOOLS: McpTool[] = [
       const nm = (code: string) => names.find((n) => n.spark_code === code)?.name || code.slice(0, 10) + "…";
       return {
         summary: [`Launch ${codes.length} Spark${codes.length > 1 ? "s" : ""} in ${bc.name} with preset "${preset.name}":`, ...codes.map((cd, i) => `  ${i + 1}. ${nm(cd)} → account ${accounts[i]}`),
-          `Budget ${cfg.budget} ${cfg.budget_mode === "BUDGET_MODE_DYNAMIC_DAILY_BUDGET" ? "(dynamic daily)" : "per day"}, ${cfg.adGroupCount} ad group(s), ${cfg.campaign_type === "MANUAL" ? "Manual" : "Smart+"} campaign, destination ${cfg.destination === "INSTANT" ? "Instant Page" : "Website"}, lander ${cfg.landing_url || "-"}.`,
+          `Budget ${cfg.budget} ${cfg.budget_mode === "BUDGET_MODE_DYNAMIC_DAILY_BUDGET" ? "(dynamic daily)" : "per day"}, ${cfg.adGroupCount} ad group(s), ${cfg.campaign_type === "MANUAL" ? "Manual" : "Smart+"} campaign, destination ${cfg.destination === "INSTANT" ? "Instant Page" : "Website"}, lander ${cfg.lander_id ? "hosted lander " + cfg.lander_id : cfg.landing_url || "-"}.`,
           ...(a.overrides && Object.keys(a.overrides).length ? [`Changes for this launch only: ${JSON.stringify(a.overrides)}`] : []), ...warn.map((w) => "WARNING: " + w), "Real ad spend starts once TikTok approves the ads."].join("\n"),
         token: body + "." + (await sign(env, "mcp-launch:" + body)), expires_in_minutes: 10,
       };

@@ -307,6 +307,7 @@ function settingsCard(P){return`  <div class="card pad"><h3>Preset settings</h3>
     <div class="f wide"><span>Countries</span><div class="cc" id="cc"><input id="ccq" placeholder="Type a country, e.g. United"><div class="dd" id="dd"></div></div></div>
     <div class="f wide"><span>Ages</span><div class="chips">${AGES.map(a=>`<label class="chip" data-agechip="${a}"><input type="checkbox" data-age="${a}" hidden>${a.replace("AGE_","").replace("_","–")}</label>`).join("")}</div></div>
     ${F("Offer",`<select data-k="offer_id"><option value="">No offer</option>${(S.offers||[]).map(o=>`<option value="${o.id}">${esc(o.name)}</option>`).join("")}</select>`,"wide")}
+    ${F("Hosted lander (from Presets, optional)",`<select data-k="lander_id"><option value="">None, use the link below</option>${(S.landers||[]).map(o=>`<option value="${o.id}">${esc(o.name)}</option>`).join("")}</select>`,"wide")}
     ${F("Affiliate link (lander)",inp("landing_url","url","https://offers.network.com/?o=123"),"wide")}
     ${F("Click ID parameter",inp("clickid_param"))}${F("Call to action",inp("cta"))}
     ${F("Pop-up card",`<select data-k="card_id"><option value="">No card</option>${(S.cards||[]).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>`)}${F("Identity type",selc("identity_type",["AUTH_CODE","BC_AUTH_TT","TT_USER"]))}
@@ -316,11 +317,11 @@ function presetCard(P){const c=S.form||{},L=(Array.isArray(c.locations)?c.locati
   return`<div class="card pad"><h3>Preset</h3><p class="hint">Pick the setup to launch with</p>
   <select id="pre">${P.map(p=>`<option value="${p.id}" ${p.id==S.presetId?"selected":""}>${esc(p.name)}</option>`).join("")}</select>
   ${offerOf(c.offer_id)?`<div style="margin-top:12px">${offerBadge(offerOf(c.offer_id),28)}</div>`:""}<div class="chips" style="margin-top:12px"><span class="tag t-acc">${esc(c.mode||"")}</span><span class="tag t-acc">$${esc(c.budget||0)}${c.budget_mode=="BUDGET_MODE_DYNAMIC_DAILY_BUDGET"?" dynamic":"/day"}</span><span class="tag t-acc">${esc(c.adGroupCount||1)} ad groups</span>${L.slice(0,4).map(id=>`<span class="tag t-acc">${esc(cname(id))}</span>`).join("")}${L.length>4?`<span class="tag t-acc">+${L.length-4}</span>`:""}</div>
-  <p class="mute" style="font-size:12px;word-break:break-all;margin-top:10px">${esc(c.landing_url||"No lander set")}</p>
+  <p class="mute" style="font-size:12px;word-break:break-all;margin-top:10px">${esc(c.lander_id?"Hosted lander: "+((S.landers||[]).find(l=>l.id==c.lander_id)||{}).name:(c.landing_url||"No lander set"))}</p>
   <a class="btn sm" href="#/editpreset" style="display:inline-block;margin-top:6px">Edit preset</a></div>`}
 const $$=s=>$(s)||{};
 async function launchPage(mode){
-  await loadOffers();if(mode=="edit")S.cards=await api("/api/cards").catch(()=>S.cards||[]);
+  await loadOffers();S.landers=await api("/api/landers").catch(()=>[]);if(mode=="edit")S.cards=await api("/api/cards").catch(()=>S.cards||[]);
   const P=S.presets.filter(p=>p.name!="Last launch");
   if(mode=="launch"){
     if(!P.length){$("#view").innerHTML=`<div class="card pad" style="max-width:520px;margin:40px auto;text-align:center"><h3>Create a preset first</h3><p class="hint">Launching works from presets, so each launch is just: pick a preset, add Spark codes, choose accounts.</p><a class="btn p" href="#/editpreset" id="np">Create your first preset</a></div>`;$("#np").onclick=()=>{S.presetId=null;S.form={...DEF}};return}
@@ -376,7 +377,7 @@ function drawAccts(){const codes=codesArr(),ch=chosen(),idx=new Map(ch.map((a,i)
     return`<div class="arow ${on?"on":""} ${off?"off":""}" data-id="${a.advertiser_id}"><input type="checkbox" ${on?"checked":""} ${off?"disabled":""} tabindex="-1"><div>${esc(a.name)}<small>${a.advertiser_id}</small></div>${c}</div>`}).join("")}
 function upd(){const n=chosen().length,c=codesArr().length,g=+S.form.adGroupCount||1;$("#sc").textContent=c?`(${c})`:"";$("#selN").textContent=n?`${n} selected`:"";
   $("#sum").innerHTML=`${n} campaigns, ${n*g} ad groups, ${n*g} ads`+(c<n?` · <span style="color:var(--bad)">add ${n-c} more codes</span>`:c>n?` · <span style="color:var(--warn)">${c-n} codes unused</span>`:"");
-  const b=$("#go");b.disabled=!n||c<n||!S.form.landing_url||!(S.form.locations||[]).length;b.textContent=n?`Launch ${n} campaign${n>1?"s":""}`:"Select accounts to launch"}
+  const b=$("#go");b.disabled=!n||c<n||!(S.form.landing_url||S.form.lander_id)||!(S.form.locations||[]).length;b.textContent=n?`Launch ${n} campaign${n>1?"s":""}`:"Select accounts to launch"}
 async function startLaunch(){
   const accounts=chosen().map(a=>a.advertiser_id);if(!await yes(`Launch ${accounts.length} campaigns?`))return;const since=Date.now()-5000;
   try{const pid=S.presetId||(await api("/api/presets",{method:"POST",body:{name:"Last launch",config:S.form}})).id;
@@ -393,16 +394,19 @@ function runModal(since,accts){const m=$("#modal");m.classList.add("show");const
 
 /* ---------- Presets ---------- */
 VIEW.presets=async function(){
-  await loadOffers();S.cards=await api("/api/cards").catch(()=>[]);
+  await loadOffers();S.landers=await api("/api/landers").catch(()=>[]);S.cards=await api("/api/cards").catch(()=>[]);
   $("#view").innerHTML=`<div class="bar-row"><span class="mute">Presets hold your launch settings. Launch just picks one.</span><span class="sp"></span><a class="btn p" href="#/editpreset" id="npb">New preset</a></div>
   <div class="pgrid">${S.presets.filter(p=>p.name!="Last launch").map(p=>{const c=JSON.parse(p.config),L=(Array.isArray(c.locations)?c.locations:String(c.locations||"").split(",")).filter(Boolean);return`<div class="card pc"><b>${esc(p.name)}</b>${offerOf(c.offer_id)?`<div>${offerBadge(offerOf(c.offer_id))}</div>`:""}
   <div class="meta"><span class="tag t-acc">${c.mode}</span><span class="tag t-acc">$${c.budget}${c.budget_mode=="BUDGET_MODE_DYNAMIC_DAILY_BUDGET"?" dynamic":"/day"}</span><span class="tag t-acc">${c.adGroupCount} ad groups</span>${L.slice(0,3).map(id=>`<span class="tag t-acc">${esc(cname(id))}</span>`).join("")}${L.length>3?`<span class="tag t-acc">+${L.length-3}</span>`:""}</div>
-  <span class="mute" style="font-size:12px;word-break:break-all">Card ${esc((S.cards.find(k=>k.id==c.card_id)||{}).name||c.card_image_id||"none")} · ${esc(c.landing_url||"no lander")}</span>
+  <span class="mute" style="font-size:12px;word-break:break-all">Card ${esc((S.cards.find(k=>k.id==c.card_id)||{}).name||c.card_image_id||"none")} · ${esc(c.lander_id?"hosted lander":(c.landing_url||"no lander"))}</span>
   <div class="act"><button class="btn p" data-use="${p.id}">Use</button><button class="btn" data-edit="${p.id}">Edit</button><button class="btn" data-dup="${p.id}">Duplicate</button><button class="btn" data-del="${p.id}" style="margin-left:auto;color:var(--bad)">Delete</button></div></div>`}).join("")||'<div class="card empty" style="grid-column:1/-1">No presets yet. Create one with New preset.</div>'}</div>
   <h4 style="margin:30px 0 4px">Offers</h4><p class="hint" style="margin-bottom:12px">Name and logo for each offer. Pick one inside a preset to see ROAS per offer.</p>
   <div class="pgrid">${(S.offers||[]).map(o=>`<div class="card pc" style="flex-direction:row;align-items:center;gap:12px">${offerBadge(o,36)}<button class="btn" data-odel="${o.id}" style="margin-left:auto;color:var(--bad)">Delete</button></div>`).join("")}
   <label class="card pc" style="align-items:center;justify-content:center;min-height:64px;cursor:pointer;border-style:dashed;text-align:center"><input type="file" id="of" accept="image/*" hidden><b>+ Add offer (choose logo)</b></label>
   <button class="card pc" id="onl" style="align-items:center;justify-content:center;min-height:64px;cursor:pointer;border-style:dashed;color:inherit;font:inherit"><span class="mute">+ Add offer without logo</span></button></div>
+  <h4 style="margin:30px 0 4px">Landers</h4><p class="hint" style="margin-bottom:12px">Save the HTML of a lander here and Motion hosts it. Every visitor sees the same page. Use {clickid}, {sub2} and {sub3} in links and they are filled with the click values. Pick it inside a preset. To serve it on your own domain, add the domain to this Worker in Cloudflare (Custom Domains) and type it here.</p>
+  <div class="pgrid">${(S.landers||[]).map(l=>`<div class="card pc"><b>${esc(l.name)}</b><span class="mute" style="font-size:12px">${esc((offerOf(l.offer_id)||{}).name||"No offer")} · ${Math.round(l.bytes/1024)} KB</span><span class="mute" style="font-size:12px;word-break:break-all">${esc(l.url)}</span><div class="act"><button class="btn" data-lcopy="${esc(l.url)}">Copy link</button><button class="btn" data-ledit="${l.id}">Edit</button><button class="btn" data-ldel="${l.id}" style="margin-left:auto;color:var(--bad)">Delete</button></div></div>`).join("")}
+  <button class="card pc" id="lnew" style="align-items:center;justify-content:center;min-height:64px;cursor:pointer;border-style:dashed;color:inherit;font:inherit"><b>+ Add lander</b></button></div>
   <h4 style="margin:30px 0 4px">Pop-up cards</h4><p class="hint" style="margin-bottom:12px">Upload once, then pick a card inside a preset. Motion adds it to each ad account automatically.</p>
   <div class="pgrid">${S.cards.map(k=>`<div class="card pc"><img src="${k.src}" style="width:100%;height:150px;object-fit:contain;background:#0b0714;border-radius:10px"><b>${esc(k.name)}</b><div class="act"><button class="btn" data-cdel="${k.id}" style="margin-left:auto;color:var(--bad)">Delete</button></div></div>`).join("")}
   <label class="card pc" style="align-items:center;justify-content:center;min-height:150px;cursor:pointer;border-style:dashed;text-align:center"><input type="file" id="cf" accept="image/png,image/jpeg" hidden><b>+ Upload card</b><span class="mute" style="font-size:12px">PNG or JPG, up to 2 MB</span></label></div>`;
@@ -412,8 +416,21 @@ VIEW.presets=async function(){
     const name=await ask("Name for this card",f.name.replace(/\.[^.]+$/,""));if(!name)return;
     const data=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(",")[1]);fr.readAsDataURL(f)});
     try{await api("/api/cards",{method:"POST",body:{name,mime:f.type,data}});toast("Card uploaded");VIEW.presets()}catch(er){toast(er.message,1)}};
+  const landerEditor=async id=>{const L=id?await api("/api/landers/"+id):{name:"",offer_id:"",domain:"",html:""};const st="width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid #3a2a63;background:#0b0714;color:#fff;font-size:13px;margin-bottom:10px";
+    const o=_ui(`<form style="background:#17102a;border:1px solid #3a2a63;border-radius:16px;padding:24px;width:min(760px,94vw);max-height:92vh;overflow:auto;color:#eee"><div style="font-weight:600;margin-bottom:12px">${id?"Edit":"New"} lander</div>
+      <input id="_ln" placeholder="Name" value="${esc(L.name)}" style="${st}"><select id="_lo" style="${st}"><option value="">No offer</option>${(S.offers||[]).map(x=>`<option value="${x.id}" ${x.id==L.offer_id?"selected":""}>${esc(x.name)}</option>`).join("")}</select>
+      <input id="_ld" placeholder="Own domain (optional), e.g. offer.mysite.com" value="${esc(L.domain||"")}" style="${st}">
+      <input type="file" id="_lf" accept=".html,.htm,text/html" style="${st}"><textarea id="_lh" placeholder="Paste the HTML here" style="${st};height:300px;font-family:monospace">${esc(L.html)}</textarea>
+      <div style="display:flex;gap:10px;justify-content:flex-end"><button type="button" id="_lc" style="padding:10px 16px;border-radius:10px;border:1px solid #3a2a63;background:none;color:#ccc;cursor:pointer">Cancel</button><button style="padding:10px 18px;border-radius:10px;border:0;background:#8b5cf6;color:#fff;font-weight:600;cursor:pointer">Save</button></div></form>`);
+    o.querySelector("#_lf").onchange=async e=>{const f=e.target.files[0];if(f){o.querySelector("#_lh").value=await f.text();if(!o.querySelector("#_ln").value)o.querySelector("#_ln").value=f.name.replace(/\.[^.]+$/,"")}};
+    o.querySelector("#_lc").onclick=()=>o.remove();
+    o.querySelector("form").onsubmit=async e=>{e.preventDefault();try{await api("/api/landers",{method:"POST",body:{id,name:o.querySelector("#_ln").value,offer_id:o.querySelector("#_lo").value,domain:o.querySelector("#_ld").value,html:o.querySelector("#_lh").value}});o.remove();toast("Lander saved");VIEW.presets()}catch(er){toast(er.message,1)}}};
+  $("#lnew").onclick=()=>landerEditor(null);
   $("#npb").onclick=()=>{S.presetId=null;S.form={...DEF}};
-  $("#view").onclick=async e=>{const u=e.target.dataset.use,d=e.target.dataset.dup,x=e.target.dataset.del,ed=e.target.dataset.edit,cd=e.target.dataset.cdel,od=e.target.dataset.odel;
+  $("#view").onclick=async e=>{const u=e.target.dataset.use,d=e.target.dataset.dup,x=e.target.dataset.del,ed=e.target.dataset.edit,cd=e.target.dataset.cdel,od=e.target.dataset.odel,le=e.target.dataset.ledit,ld=e.target.dataset.ldel,lc=e.target.dataset.lcopy;
+    if(le){landerEditor(le);return}
+    if(lc){navigator.clipboard?.writeText(lc);toast("Link copied");return}
+    if(ld){if(!await yes("Delete this lander? Presets using it will fail to launch until you pick another."))return;await api("/api/landers/"+ld,{method:"DELETE"});toast("Lander deleted");VIEW.presets();return}
     if(od){if(!await yes("Delete this offer? Presets using it will have no offer, and its past ROAS stays in the data."))return;await api("/api/offers/"+od,{method:"DELETE"});toast("Offer deleted");VIEW.presets();return}
     if(cd){if(!await yes("Delete this card? Presets using it will launch without a card."))return;await api("/api/cards/"+cd,{method:"DELETE"});toast("Card deleted");VIEW.presets();return}
     if(ed){S.presetId=ed;S.form={...DEF,...JSON.parse(S.presets.find(p=>p.id==ed).config)};location.hash="#/editpreset"}
