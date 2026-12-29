@@ -130,6 +130,14 @@ html[data-theme=blush] .dt{color-scheme:light}html[data-theme=blush] ::-webkit-s
 html[data-theme=blush] .top h1,html[data-theme=blush] .card h3{font-family:Fraunces,Georgia,serif;font-weight:650;letter-spacing:-.01em}html[data-theme=blush] .top h1{font-size:26px}
 html[data-theme=blush] .btn{border-radius:999px}html[data-theme=blush] .side a.on{background:rgba(255,255,255,.8);box-shadow:0 2px 10px rgba(150,70,120,.12)}
 .note{min-width:0;overflow:hidden}.note .m{overflow-wrap:anywhere;word-break:break-word}
+.tiles5{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:14px}.tiles5 .tile{padding:14px 16px}.tiles5 .tile span{font-size:11.5px;color:var(--mute)}.tiles5 .tile b{display:block;font-size:28px;font-weight:650;margin-top:4px}
+.bgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}.bcol{padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.bh{display:flex;justify-content:space-between;align-items:center}.bh b{font-size:14px}.bsum{font-size:11.5px;color:var(--mute);background:var(--field2);border-radius:9px;padding:7px 10px}
+.bd{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--card2);display:flex;flex-direction:column;gap:8px;min-width:0}.bd .bt{display:flex;justify-content:space-between;gap:8px;align-items:center}.bd .bm{font-size:12px;color:var(--mute)}
+.bd .be{font-size:12px;color:var(--bad);overflow-wrap:anywhere}.bs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.bs span{font-size:11px;color:var(--mute)}.bs b{display:block;font-size:13px;color:var(--ink);margin-top:1px}
+.bdet{background:none;border:1px solid var(--line);border-radius:999px;padding:4px 10px;color:var(--ink);font:500 12px Inter;cursor:pointer;text-align:left}.bdx{font-size:11px;color:var(--mute);overflow-wrap:anywhere;line-height:1.6}
+.bd .act{display:flex;gap:6px;flex-wrap:wrap}
+@media(max-width:1180px){.bgrid{grid-template-columns:1fr 1fr}}@media(max-width:860px){.bgrid{grid-template-columns:1fr}.tiles5{grid-template-columns:1fr 1fr}}
 .thg{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
 .thc{cursor:pointer;border:2px solid var(--line);border-radius:14px;padding:8px;background:var(--card);text-align:left;color:var(--ink);font:600 12.5px Inter}
 .thc.on{border-color:var(--acc)}.thc i{display:block;height:64px;border-radius:9px;margin-bottom:8px;border:1px solid rgba(255,255,255,.12)}
@@ -474,16 +482,47 @@ VIEW.presets=async function(){
       S.presetId=r.id;S.form={...DEF,...r.config};toast("Copy created. Edit it and choose Update preset.");await boot();location.hash="#/editpreset"}}};
 
 /* ---------- Campaigns (with ad groups) / Accounts ---------- */
+const cvGet=()=>{try{return localStorage.cv||"board"}catch(e){return"board"}};
+const archGet=()=>{try{return new Set(JSON.parse(localStorage.arch||"[]"))}catch(e){return new Set()}};
+const archSet=st=>{try{localStorage.arch=JSON.stringify([...st])}catch(e){}};
+const cvChips=()=>`<div class="chips"><span class="chip ${cvGet()=="board"?"on":""}" data-cv="board">Board</span><span class="chip ${cvGet()=="table"?"on":""}" data-cv="table">Table</span></div>`;
+function boardDraw(rows,la,RM,nm){
+  const arch=archGet(),day=864e5,st=a=>(S.all.find(z=>z.advertiser_id==a)||{}).status;
+  const ads=new Set(rows.map(c=>c.campaign_id)),buckets={review:[],active:[],err:[],arch:[]};
+  rows.forEach(c=>{const susp=st(c.advertiser_id)=="suspended",id="c"+c.campaign_id;
+    const b=arch.has(id)?"arch":susp?"err":(!(c.spend>0)&&Date.now()-c.created_at<day)?"review":"active";buckets[b].push({k:"c",c,id,susp})});
+  la.filter(l=>l.status=="error"&&!(l.campaign_id&&ads.has(l.campaign_id))).forEach(l=>{const x=S.all.find(z=>z.advertiser_id==l.advertiser_id);if(x&&!inBC(x))return;const id="l"+l.id;(arch.has(id)?buckets.arch:buckets.err).push({k:"l",l,id})});
+  const live=buckets.active.filter(x=>x.c.spend>0).length;
+  const sum=a=>{const c=a.filter(x=>x.c),sp=c.reduce((t,x)=>t+x.c.spend,0),rv=c.reduce((t,x)=>t+x.c.revenue,0),ck=c.reduce((t,x)=>t+x.c.clicks,0),cv=c.reduce((t,x)=>t+x.c.conversions,0);return`Spend ${money(sp)} · Revenue ${money(rv)} · ROAS ${sp>0?(rv/sp).toFixed(2):"0.00"}x · ${ck} clicks · ${cv} conv. · ${a.length} job${a.length==1?"":"s"}`};
+  const card=x=>{if(x.k=="l"){const l=x.l;return`<div class="bd"><div class="bt"><b>${spl(l.spark_code)}</b><span class="tag t-bad">Error</span></div><div class="bm">${esc(nm[l.advertiser_id]||l.advertiser_id)} · ${ago(l.created_at)}</div><div class="be">${esc(String(l.error||"").split(" | identity")[0].slice(0,200))}</div><div class="act"><button class="btn sm" data-ar="${x.id}">${arch.has(x.id)?"Restore":"Archive"}</button></div></div>`}
+    const c=x.c,open=S.open.has(x.id),tg=x.susp?'<span class="tag t-bad">Suspended</span>':c.spend>0?'<span class="tag t-ok">Live</span>':'<span class="tag t-warn">In review</span>';
+    return`<div class="bd"><div class="bt"><b>${spl(c.spark_code)}${runTag(RM,c.campaign_id)}</b>${tg}</div><div class="bm">${esc(nm[c.advertiser_id]||c.advertiser_id)} · ${ago(c.created_at)} · ${c.adgroups.length} ad group${c.adgroups.length==1?"":"s"}</div>
+    <div class="bs"><span>Spend<b>${money(c.spend)}</b></span><span>Revenue<b>${money(c.revenue)}</b></span><span>ROAS<b style="color:${c.spend>0?roasCol(c.roas):"inherit"}">${(c.roas||0).toFixed(2)}x</b></span><span>Clicks<b>${c.clicks}</b></span></div>
+    <button class="bdet" data-bo="${x.id}"><span class="car">${open?"▾":"▸"}</span> Show details</button>${open?`<div class="bdx mono">Campaign ${esc(c.campaign_id)}<br>${c.adgroups.map(g=>`${esc(g.adgroup_id)} · ${money(g.spend)} · ${g.clicks} clicks · ${g.conversions} conv.`).join("<br>")}</div>`:""}
+    <div class="act"><button class="btn sm" data-cp="${esc(c.campaign_id)}">Copy ID</button><button class="btn sm" data-ar="${x.id}">${arch.has(x.id)?"Restore":"Archive"}</button></div></div>`};
+  const col=(t,k)=>{const a=buckets[k],mx=+(S.bmax||{})[k]||30;return`<div class="card bcol"><div class="bh"><b>${t}</b><span class="tag t-acc">${a.length}</span></div>${a.length?`<div class="bsum">${sum(a)}</div>`:""}${a.slice(0,mx).map(card).join("")||'<div class="empty">No jobs</div>'}${a.length>mx?`<button class="btn sm" data-more="${k}" style="align-self:center">Show more (${a.length-mx})</button>`:""}</div>`};
+  const tile=(l,n,c="")=>`<div class="card tile"><span>${l}</span><b style="${c}">${n}</b></div>`;
+  $("#view").innerHTML=`<div class="bar-row">${cvChips()}${rangeChips()}</div>
+  <div class="tiles5">${tile("Start & Review",buckets.review.length)}${tile("Active",buckets.active.length,"color:var(--ok)")}${tile("of which live",live)}${tile("Suspended / errors",buckets.err.length,"color:var(--bad)")}${tile("Archive",buckets.arch.length)}</div>
+  <div class="bgrid">${col("Start & Review","review")}${col("Active","active")}${col("Suspended & errors","err")}</div>${buckets.arch.length?`<h4 style="margin:22px 0 8px">Archive</h4><div class="bgrid">${col("Archived","arch")}</div>`:""}`;
+  $("#view").onclick=e=>{const t=e.target,q=n=>t.closest("["+n+"]");let x;
+    if(x=q("data-cv")){try{localStorage.cv=x.dataset.cv}catch(er){}VIEW.campaigns();return}
+    if(x=q("data-range")){S.range=+x.dataset.range;VIEW.campaigns();return}
+    if(x=q("data-ar")){const a=archGet(),id=x.dataset.ar;a.has(id)?a.delete(id):a.add(id);archSet(a);boardDraw(rows,la,RM,nm);return}
+    if(x=q("data-bo")){S.open.has(x.dataset.bo)?S.open.delete(x.dataset.bo):S.open.add(x.dataset.bo);boardDraw(rows,la,RM,nm);return}
+    if(x=q("data-more")){S.bmax=S.bmax||{};S.bmax[x.dataset.more]=(S.bmax[x.dataset.more]||30)+30;boardDraw(rows,la,RM,nm);return}
+    if(x=q("data-cp")){navigator.clipboard?.writeText(x.dataset.cp);toast("Campaign ID copied")}}}
 VIEW.campaigns=async function(){
   await loadSN();const from=rq("range");
   await swr([`/api/campaigns?${from}`,"/api/launches"],(raw,la)=>{
   const RM=runMap(la),nm=nameOf(),rows=raw.filter(c=>{const x=S.all.find(z=>z.advertiser_id==c.advertiser_id);return !x||inBC(x)});
+  if(cvGet()=="board"){boardDraw(rows,la,RM,nm);return}
   const draw=()=>{const list=sorter(rows);
-    $("#view").innerHTML=`<div class="bar-row">${rangeChips()}${sortChips()}</div><div class="card tw"><table>${THEAD("Campaign",'<th>Account · Spark</th>')}<tbody>${list.map(c=>{const open=S.open.has("c"+c.campaign_id);
+    $("#view").innerHTML=`<div class="bar-row">${cvChips()}${rangeChips()}${sortChips()}</div><div class="card tw"><table>${THEAD("Campaign",'<th>Account · Spark</th>')}<tbody>${list.map(c=>{const open=S.open.has("c"+c.campaign_id);
       return`<tr class="clk ${open?"open":""}" data-c="${c.campaign_id}"><td><span class="car">▸</span><span class="mono">${esc(c.campaign_id)}</span><div class="sw">${c.adgroups.length} ad group${c.adgroups.length==1?"":"s"}</div></td><td>${esc(nm[c.advertiser_id]||c.advertiser_id)} ${spl(c.spark_code)}${runTag(RM,c.campaign_id)}</td>${tr7(c)}</tr>`+
       (open?sorter(c.adgroups).map(g=>`<tr class="sub"><td colspan="2" class="mono">${esc(g.adgroup_id)}<span class="mute"> · ${g.clicks} clicks · ${g.conversions} conv.</span></td><td class="n">${money(g.spend)}</td><td class="n">${money(g.revenue)}</td><td class="n" style="color:${roasCol(g.roas)}">${money(g.revenue-g.spend)}</td><td class="n" style="color:${roasCol(g.roas)}">${(g.roas||0).toFixed(2)}x</td><td></td></tr>`).join(""):"")}).join("")||'<tr><td colspan="8" class="empty">No campaigns yet.</td></tr>'}</tbody></table></div>${LEGEND}`;
     $("#view").onclick=e=>{const t=e.target.closest("[data-c]");if(t){const k="c"+t.dataset.c;S.open.has(k)?S.open.delete(k):S.open.add(k);draw();return}
-      const r=e.target.closest("[data-range]"),s=e.target.closest("[data-sort]");if(r){S.range=+r.dataset.range;VIEW.campaigns()}if(s){S.sort=s.dataset.sort;draw()}}};draw()})};
+      const cvv=e.target.closest("[data-cv]");if(cvv){try{localStorage.cv=cvv.dataset.cv}catch(er){}VIEW.campaigns();return}const r=e.target.closest("[data-range]"),s=e.target.closest("[data-sort]");if(r){S.range=+r.dataset.range;VIEW.campaigns()}if(s){S.sort=s.dataset.sort;draw()}}};draw()})};
 VIEW.accounts=async function(){
   const from=rq("range");
   await swr([`/api/roas?by=ad_account&${from}`,"/api/launches"],(rows,la)=>{
