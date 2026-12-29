@@ -298,7 +298,7 @@ async function launchOne(env: Env, m: any) {
   const { launchId, advertiser_id: adv, spark_code: code, config: cfg } = m;
   let step = "spark";
   try {
-    if (cfg.lander_id) { const lu = await landerUrl(env, String(cfg.lander_id)); if (!lu) throw new Error("The hosted lander of this preset no longer exists"); cfg.landing_url = lu; }
+    if (cfg.lander_id && String(cfg.lander_host) === "1") { const lu = await landerUrl(env, String(cfg.lander_id)); if (!lu) throw new Error("The hosted lander of this preset no longer exists"); cfg.landing_url = lu; }
     const acct = await env.DB.prepare("SELECT identity_id,status FROM accounts WHERE advertiser_id=?").bind(adv).first<any>();
     if (acct?.status === "suspended") throw new Error("Account is marked suspended. Pick another account.");
     const sp = await resolveSpark(env, cfg.bc, adv, code);
@@ -662,7 +662,7 @@ const MCP_TOOLS: McpTool[] = [
       const nm = (code: string) => names.find((n) => n.spark_code === code)?.name || code.slice(0, 10) + "…";
       return {
         summary: [`Launch ${codes.length} Spark${codes.length > 1 ? "s" : ""} in ${bc.name} with preset "${preset.name}":`, ...codes.map((cd, i) => `  ${i + 1}. ${nm(cd)} → account ${accounts[i]}`),
-          `Budget ${cfg.budget} ${cfg.budget_mode === "BUDGET_MODE_DYNAMIC_DAILY_BUDGET" ? "(dynamic daily)" : "per day"}, ${cfg.adGroupCount} ad group(s), ${cfg.campaign_type === "MANUAL" ? "Manual" : "Smart+"} campaign, destination ${cfg.destination === "INSTANT" ? "Instant Page" : "Website"}, lander ${cfg.lander_id ? "hosted lander " + cfg.lander_id : cfg.landing_url || "-"}.`,
+          `Budget ${cfg.budget} ${cfg.budget_mode === "BUDGET_MODE_DYNAMIC_DAILY_BUDGET" ? "(dynamic daily)" : "per day"}, ${cfg.adGroupCount} ad group(s), ${cfg.campaign_type === "MANUAL" ? "Manual" : "Smart+"} campaign, destination ${cfg.destination === "INSTANT" ? "Instant Page" : "Website"}, lander ${cfg.lander_id && String(cfg.lander_host) === "1" ? "lander hosted by Motion" : cfg.landing_url || "-"}.`,
           ...(a.overrides && Object.keys(a.overrides).length ? [`Changes for this launch only: ${JSON.stringify(a.overrides)}`] : []), ...warn.map((w) => "WARNING: " + w), "Real ad spend starts once TikTok approves the ads."].join("\n"),
         token: body + "." + (await sign(env, "mcp-launch:" + body)), expires_in_minutes: 10,
       };
