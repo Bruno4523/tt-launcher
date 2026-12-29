@@ -301,6 +301,7 @@ async function launchOne(env: Env, m: any) {
     if (cfg.lander_id && String(cfg.lander_host) === "1") { const lu = await landerUrl(env, String(cfg.lander_id)); if (!lu) throw new Error("The hosted lander of this preset no longer exists"); cfg.landing_url = lu; }
     const acct = await env.DB.prepare("SELECT identity_id,status FROM accounts WHERE advertiser_id=?").bind(adv).first<any>();
     if (acct?.status === "suspended") throw new Error("Account is marked suspended. Pick another account.");
+    { const cp = (await accountCaps(env)).rows.find((x: any) => x.id === adv); if (cp && cp.eff > 0 && cp.spent >= cp.eff) throw new Error(`Account spend cap reached ($${(+cp.spent).toFixed(2)} of $${cp.eff}). Raise the cap to launch here.`); }
     const sp = await resolveSpark(env, cfg.bc, adv, code);
     try { // numbered default name per preset ("APPLE 1", "APPLE 2"...); a relaunch keeps the Spark's name (the UI adds "(2nd run)"); rename any time in Sparks
       const base = String(cfg.name || "").trim(), who = sp.raw?.user_info?.tiktok_name || sp.raw?.user_info?.display_name;
@@ -435,6 +436,61 @@ app.post("/api/landers", async (c) => {
 });
 app.delete("/api/landers/:id", async (c) => { await landerInit(c.env); await c.env.DB.prepare("DELETE FROM landers WHERE id=?").bind(c.req.param("id")).run(); return c.json({ ok: true }); });
 
+/* ============ postback key (managed in the app) + per-account spend caps ============ */
+async function pbKey(env: Env, onlyIfRequired = false): Promise<string> {
+  await kvInit(env);
+  const get = async (k: string) => (await env.DB.prepare("SELECT v FROM kv WHERE k=?").bind(k).first<any>())?.v as string | undefined;
+  if (onlyIfRequired) return (await get("pb_required")) === "1" ? (await get("pb_key")) || "" : "";
+  let key = await get("pb_key");
+  if (!key) { key = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join(""); await env.DB.prepare("INSERT OR IGNORE INTO kv (k,v) VALUES ('pb_key',?)").bind(key).run(); key = (await get("pb_key")) || key; }
+  return key;
+}
+app.get("/api/postback", async (c) => {
+  const key = await pbKey(c.env);
+  const req = c.env.PB_SECRET ? true : ((await c.env.DB.prepare("SELECT v FROM kv WHERE k='pb_required'").first<any>())?.v === "1");
+  return c.json({ key: c.env.PB_SECRET || key, required: req, from_secret: !!c.env.PB_SECRET, url: `${c.env.TRACKER_URL}/postback?clickid={sub1}&payout={payout}&tx={transaction_id}&status={status}&src={source}&k=${c.env.PB_SECRET || key}` });
+});
+app.post("/api/postback", async (c) => {
+  const b: any = await c.req.json().catch(() => ({})); await pbKey(c.env);
+  if (b.rotate) await c.env.DB.prepare("UPDATE kv SET v=? WHERE k='pb_key'").bind([...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("")).run();
+  if (typeof b.required === "boolean") await c.env.DB.prepare("INSERT INTO kv (k,v) VALUES ('pb_required',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(b.required ? "1" : "0").run();
+  return c.json({ ok: true });
+});
+
+async function accountCaps(env: Env) {
+  await clickInit(env); await kvInit(env);
+  const def = parseFloat((await env.DB.prepare("SELECT v FROM kv WHERE k='default_limit'").first<any>())?.v ?? "") || 0;
+  const rows = (await env.DB.prepare("SELECT a.advertiser_id id, a.name, a.bc_key, a.status, a.spend_limit lim, a.capped_at, a.cap_spent, COALESCE((SELECT SUM(spend) FROM spend s WHERE s.advertiser_id=a.advertiser_id),0) spent FROM accounts a").all()).results as any[];
+  return { def, rows: rows.map((r) => ({ ...r, eff: r.lim != null ? +r.lim : def })) };
+}
+app.get("/api/caps", async (c) => { const { def, rows } = await accountCaps(c.env); return c.json({ default: def, accounts: Object.fromEntries(rows.map((r) => [r.id, { limit: r.lim, effective: r.eff, spent: r.spent, capped_at: r.capped_at }])) }); });
+app.post("/api/accounts/:id/limit", async (c) => { await clickInit(c.env); const b: any = await c.req.json(); const v = b.limit === null || b.limit === "" || b.limit === undefined ? null : Math.max(0, +b.limit || 0);
+  await c.env.DB.prepare("UPDATE accounts SET spend_limit=?, capped_at=NULL, cap_spent=NULL WHERE advertiser_id=?").bind(v, c.req.param("id")).run(); return c.json({ ok: true }); });
+app.post("/api/limits/default", async (c) => { await kvInit(c.env); const b: any = await c.req.json(); await clickInit(c.env);
+  await c.env.DB.prepare("INSERT INTO kv (k,v) VALUES ('default_limit',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(String(Math.max(0, +b.limit || 0))).run();
+  await c.env.DB.prepare("UPDATE accounts SET capped_at=NULL, cap_spent=NULL").run(); return c.json({ ok: true }); });
+app.post("/api/limits/all", async (c) => { await clickInit(c.env); const b: any = await c.req.json(); const v = Math.max(0, +b.limit || 0);
+  await c.env.DB.prepare("UPDATE accounts SET spend_limit=?, capped_at=NULL, cap_spent=NULL").bind(v).run(); return c.json({ ok: true }); });
+
+// When an account's total spend reaches its cap, every campaign of that account is paused. Runs every 5 minutes with the spend sync.
+async function enforceLimits(env: Env) {
+  const { rows } = await accountCaps(env);
+  for (const r of rows) {
+    if (!(r.eff > 0) || r.status === "suspended") continue;
+    if (r.spent < r.eff) { if (r.capped_at) await env.DB.prepare("UPDATE accounts SET capped_at=NULL, cap_spent=NULL WHERE advertiser_id=?").bind(r.id).run(); continue; }
+    if (r.capped_at && r.spent <= (r.cap_spent ?? 0) + 0.005) continue; // already paused and no new spend
+    const camps = ((await env.DB.prepare("SELECT DISTINCT campaign_id FROM ads WHERE advertiser_id=?").bind(r.id).all()).results as any[]).map((x) => String(x.campaign_id)).filter(Boolean);
+    let ok = true, err = "";
+    for (let i = 0; i < camps.length; i += 20) {
+      const ids = camps.slice(i, i + 20);
+      try { await tt(env, r.bc_key, "/smart_plus/campaign/status/update/", { advertiser_id: r.id, campaign_ids: ids, operation_status: "DISABLE" }); }
+      catch { try { await tt(env, r.bc_key, "/campaign/status/update/", { advertiser_id: r.id, campaign_ids: ids, operation_status: "DISABLE" }); } catch (e: any) { ok = false; err = String(e.message).slice(0, 150); } }
+    }
+    await env.DB.prepare("INSERT INTO appeal_log VALUES (?,?,?,?)").bind(now(), "spend-cap", r.id, ok ? `Spend cap $${r.eff} reached ($${(+r.spent).toFixed(2)} spent): ${camps.length} campaign(s) paused` : `Spend cap reached but pausing failed: ${err}`).run();
+    if (ok) await env.DB.prepare("UPDATE accounts SET capped_at=?, cap_spent=? WHERE advertiser_id=?").bind(now(), r.spent, r.id).run();
+  }
+}
+
 /* ============ tracker (public: /click and /postback) ============ */
 // Extra per-click data (TikTok click id, country, device, user agent, bot flag). Columns are added lazily so no manual migration is needed.
 let clickReady: Promise<void> | null = null;
@@ -445,6 +501,8 @@ function clickInit(env: Env): Promise<void> {
       for (const [n, t] of [["ttclid", "TEXT"], ["country", "TEXT"], ["device", "TEXT"], ["ua", "TEXT"], ["bot", "INTEGER DEFAULT 0"]]) if (!have.has(n)) await env.DB.prepare(`ALTER TABLE clicks ADD COLUMN ${n} ${t}`).run();
       const hc = new Set(((await env.DB.prepare("PRAGMA table_info(conversions)").all()).results as any[]).map((r) => r.name));
       for (const [n, t] of [["tx", "TEXT"], ["status", "TEXT"], ["src", "TEXT"]]) if (!hc.has(n)) await env.DB.prepare(`ALTER TABLE conversions ADD COLUMN ${n} ${t}`).run();
+      const ha = new Set(((await env.DB.prepare("PRAGMA table_info(accounts)").all()).results as any[]).map((r) => r.name));
+      for (const [n, t] of [["spend_limit", "REAL"], ["capped_at", "INTEGER"], ["cap_spent", "REAL"]]) if (!ha.has(n)) await env.DB.prepare(`ALTER TABLE accounts ADD COLUMN ${n} ${t}`).run();
     } catch (e) { clickReady = null; throw e; }
   })());
 }
@@ -489,7 +547,8 @@ const REVERSED = /^(reversed|reverse|rejected|reject|declined|chargeback|refund|
 app.get("/postback", async (c) => {
   const q = c.req.query(), clickid = q.clickid || q.click_id || q.cid || q.sub1 || "";
   const k = q.k || q.key;
-  if (c.env.PB_SECRET && k !== c.env.PB_SECRET) return c.text("forbidden", 403);
+  const need = c.env.PB_SECRET || (await pbKey(c.env, true));
+  if (need && k !== need) return c.text("forbidden", 403);
   if (!clickid) return c.text("missing clickid", 400);
   await clickInit(c.env);
   const payout = Math.abs(parseFloat(q.payout || "0") || 0), tx = (q.tx || q.transaction_id || q.txid || "").slice(0, 80), src = (q.src || q.source || "").slice(0, 60);
@@ -636,6 +695,10 @@ const MCP_TOOLS: McpTool[] = [
   { name: "save_preset", description: "Create or update a launch preset (pass id to update). config holds the preset settings exactly as returned by the presets tool.", schema: obj({ id: Sx("Existing preset id (optional)"), name: Sx("Preset name"), config: { type: "object", description: "Preset settings" } }, ["name", "config"]), run: (a, c) => internal(c, "POST", "/api/presets", { id: a.id, name: a.name, config: { ...a.config, name: a.config?.name ?? a.name } }) },
   { name: "duplicate_preset", description: "Copy a preset under a new name, optionally changing some settings.", schema: obj({ id: Sx("Preset id"), name: Sx("New name"), overrides: { type: "object", description: "Settings to change" } }, ["id", "name"]), run: (a, c) => internal(c, "POST", `/api/presets/${encodeURIComponent(a.id)}/duplicate`, { name: a.name, overrides: a.overrides }) },
   { name: "delete_preset", destructive: true, description: "Delete a preset. Only when the user asks.", schema: obj({ id: Sx("Preset id") }, ["id"]), run: (a, c) => internal(c, "DELETE", `/api/presets/${encodeURIComponent(a.id)}`) },
+  { name: "spend_caps", ro: true, description: "Per-account spend caps: effective cap, total spent, whether the account was paused for hitting it, and the default cap.", schema: obj(), run: (_a, c) => internal(c, "GET", "/api/caps") },
+  { name: "set_spend_cap", description: "Set the lifetime spend cap in dollars for one ad account (limit 0 = no cap, omit limit to fall back to the default cap). Raising the cap lets it run again after the user resumes campaigns.", schema: obj({ advertiser_id: Sx("Ad account id"), limit: Nx("Cap in dollars") }, ["advertiser_id"]), run: (a, c) => internal(c, "POST", `/api/accounts/${encodeURIComponent(a.advertiser_id)}/limit`, { limit: a.limit ?? null }) },
+  { name: "set_default_spend_cap", description: "Cap used by every account that has no cap of its own (0 = none).", schema: obj({ limit: Nx("Cap in dollars") }, ["limit"]), run: (a, c) => internal(c, "POST", "/api/limits/default", { limit: a.limit }) },
+  { name: "set_all_spend_caps", description: "Set the same spend cap on every ad account.", schema: obj({ limit: Nx("Cap in dollars") }, ["limit"]), run: (a, c) => internal(c, "POST", "/api/limits/all", { limit: a.limit }) },
   { name: "landers", ro: true, description: "Hosted landers (name, offer, domain, public url, size). Preset field lander_id makes launches use one.", schema: obj(), run: (_a, c) => internal(c, "GET", "/api/landers") },
   { name: "get_lander", ro: true, description: "Full HTML of one hosted lander.", schema: obj({ id: Sx("Lander id") }, ["id"]), run: (a, c) => internal(c, "GET", `/api/landers/${encodeURIComponent(a.id)}`) },
   { name: "save_lander", description: "Create or update a hosted lander (pass id to update). The page is served identically to every visitor. Tokens {clickid}, {sub2}, {sub3} in the HTML are replaced with the click values; window.MOTION holds them too.", schema: obj({ id: Sx("Existing lander id (optional)"), name: Sx("Name"), offer_id: Sx("Offer id (optional)"), domain: Sx("Connected domain to serve it at / (optional)"), html: Sx("Full HTML") }, ["name", "html"]), run: (a, c) => internal(c, "POST", "/api/landers", a) },
@@ -648,6 +711,7 @@ const MCP_TOOLS: McpTool[] = [
     schema: obj({ preset: Sx("Preset id or name"), bc: Sx("Business Center id or name"), sparks: { type: "array", items: { type: "string" }, description: "Spark names or full spark_codes" }, accounts: { type: "array", items: { type: "string" }, description: "Ad account ids, one per Spark (optional)" }, auto_accounts: { type: "boolean", description: "Pick the accounts automatically" }, overrides: { type: "object", description: "Preset settings to change for this launch only, e.g. budget, page_id" } }, ["preset", "bc", "sparks"]),
     run: async (a, c) => {
       const env = c.env as Env;
+      await clickInit(env);
       const preset = await env.DB.prepare("SELECT id,name,config FROM presets WHERE id=?1 OR lower(name)=lower(?1)").bind(String(a.preset)).first<any>();
       if (!preset) throw new Error("Unknown preset. Use the presets tool.");
       const bc = await env.DB.prepare("SELECT id,name FROM bcs WHERE id=?1 OR lower(name)=lower(?1)").bind(String(a.bc)).first<any>();
@@ -665,7 +729,7 @@ const MCP_TOOLS: McpTool[] = [
       if (new Set(codes).size !== codes.length) throw new Error("The same Spark was given twice");
       let accounts: string[] = (a.accounts || []).map(String);
       if (!accounts.length && a.auto_accounts) {
-        const rows = (await env.DB.prepare("SELECT a.advertiser_id id, (SELECT COUNT(*) FROM launches l WHERE l.advertiser_id=a.advertiser_id AND l.status='done') n FROM accounts a WHERE a.bc_key=? AND a.status='active' ORDER BY n ASC, a.advertiser_id").bind(bc.id).all()).results as any[];
+        const rows = (await env.DB.prepare("SELECT a.advertiser_id id, (SELECT COUNT(*) FROM launches l WHERE l.advertiser_id=a.advertiser_id AND l.status='done') n FROM accounts a WHERE a.bc_key=? AND a.status='active' AND a.capped_at IS NULL ORDER BY n ASC, a.advertiser_id").bind(bc.id).all()).results as any[];
         accounts = rows.slice(0, codes.length).map((r) => r.id);
       }
       if (accounts.length !== codes.length) throw new Error(`Need exactly one active ad account per Spark: ${codes.length} Sparks, ${accounts.length} accounts${a.auto_accounts ? " found" : ""}. Pass accounts or auto_accounts=true.`);
@@ -926,7 +990,8 @@ async function autoAppeal(env: Env) {
 }
 async function runAll(env: Env, force = false) {
   await safe("status", () => refreshStatuses(env, force));
-  await Promise.all([safe("spend", () => syncSpend(env)), safe("appeal", () => autoAppeal(env))]);
+  await safe("spend", () => syncSpend(env));
+  await Promise.all([safe("caps", () => enforceLimits(env)), safe("appeal", () => autoAppeal(env))]);
 }
 
 export default {
